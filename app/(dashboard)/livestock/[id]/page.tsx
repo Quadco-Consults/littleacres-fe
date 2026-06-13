@@ -1004,7 +1004,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
               <div>
                 <Label htmlFor="milkQuality">Quality</Label>
-                <Select value={milkQuality} onValueChange={(v: typeof milkQuality) => setMilkQuality(v)}>
+                <Select value={milkQuality} onValueChange={(v) => v && setMilkQuality(v as typeof milkQuality)}>
                   <SelectTrigger id="milkQuality">
                     <SelectValue />
                   </SelectTrigger>
@@ -1090,7 +1090,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
                   <div>
                     <Label htmlFor="bullId">Bull</Label>
-                    <Select value={bullId} onValueChange={setBullId}>
+                    <Select value={bullId} onValueChange={(v) => v !== null && setBullId(v)}>
                       <SelectTrigger id="bullId">
                         <SelectValue placeholder="Select bull" />
                       </SelectTrigger>
@@ -1107,7 +1107,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
                   <div>
                     <Label htmlFor="calfGender">Calf Gender *</Label>
-                    <Select value={calfGender} onValueChange={(v: typeof calfGender) => setCalfGender(v)}>
+                    <Select value={calfGender} onValueChange={(v) => v && setCalfGender(v as typeof calfGender)}>
                       <SelectTrigger id="calfGender">
                         <SelectValue />
                       </SelectTrigger>
@@ -1132,7 +1132,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
                   <div>
                     <Label htmlFor="calvingDifficulty">Calving Difficulty *</Label>
-                    <Select value={calvingDifficulty} onValueChange={(v: typeof calvingDifficulty) => setCalvingDifficulty(v)}>
+                    <Select value={calvingDifficulty} onValueChange={(v) => v && setCalvingDifficulty(v as typeof calvingDifficulty)}>
                       <SelectTrigger id="calvingDifficulty">
                         <SelectValue />
                       </SelectTrigger>
@@ -1147,7 +1147,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
                   <div>
                     <Label htmlFor="calvingHealth">Health Status *</Label>
-                    <Select value={calvingHealth} onValueChange={(v: typeof calvingHealth) => setCalvingHealth(v)}>
+                    <Select value={calvingHealth} onValueChange={(v) => v && setCalvingHealth(v as typeof calvingHealth)}>
                       <SelectTrigger id="calvingHealth">
                         <SelectValue />
                       </SelectTrigger>
@@ -1211,7 +1211,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
 
                 <div>
                   <Label htmlFor="healthType">Type *</Label>
-                  <Select value={healthType} onValueChange={(v: typeof healthType) => setHealthType(v)}>
+                  <Select value={healthType} onValueChange={(v) => v && setHealthType(v as typeof healthType)}>
                     <SelectTrigger id="healthType">
                       <SelectValue />
                     </SelectTrigger>
@@ -1396,7 +1396,7 @@ export default function LivestockProfilePage({ params }: { params: Promise<{ id:
             <div className="space-y-4">
               <div>
                 <Label htmlFor="newStatus">New Status *</Label>
-                <Select value={newStatus} onValueChange={(v: typeof newStatus) => setNewStatus(v)}>
+                <Select value={newStatus} onValueChange={(v) => v && setNewStatus(v as typeof newStatus)}>
                   <SelectTrigger id="newStatus">
                     <SelectValue />
                   </SelectTrigger>

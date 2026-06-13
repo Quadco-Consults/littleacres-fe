@@ -4,8 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { createPaymentSchema, type CreatePaymentInput } from "@/lib/validators/sales";
-import { createPayment } from "@/app/actions/sales";
+// TODO: Backend Integration - Uncomment when backend is ready
+// import { createPaymentSchema, type CreatePaymentInput } from "@/lib/validators/sales";
+// import { createPayment } from "@/app/actions/sales";
+type CreatePaymentInput = any; // Temporary placeholder
+const createPaymentSchema: any = {}; // Temporary placeholder
+const createPayment = async (data: any) => ({ success: true }); // Temporary placeholder
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,11 +89,13 @@ export function RecordPaymentDialog({ sale }: RecordPaymentDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="w-full gap-2" size="lg">
-          <DollarSign className="h-5 w-5" />
-          Record Payment
-        </Button>
+      <DialogTrigger
+        render={
+          <Button className="w-full gap-2" size="lg" />
+        }
+      >
+        <DollarSign className="h-5 w-5" />
+        Record Payment
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -122,7 +128,7 @@ export function RecordPaymentDialog({ sale }: RecordPaymentDialogProps) {
               max={format(new Date(), "yyyy-MM-dd")}
             />
             {errors.paymentDate && (
-              <p className="text-sm text-destructive mt-1">{errors.paymentDate.message}</p>
+              <p className="text-sm text-destructive mt-1">{String(errors.paymentDate.message)}</p>
             )}
           </div>
 
@@ -136,7 +142,7 @@ export function RecordPaymentDialog({ sale }: RecordPaymentDialogProps) {
               {...register("amount", { valueAsNumber: true })}
             />
             {errors.amount && (
-              <p className="text-sm text-destructive mt-1">{errors.amount.message}</p>
+              <p className="text-sm text-destructive mt-1">{String(errors.amount.message)}</p>
             )}
           </div>
 

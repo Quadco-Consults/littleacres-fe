@@ -343,7 +343,7 @@ export default function VaccinationsPage() {
                     <Label htmlFor="batch">Batch</Label>
                     <Select
                       value={formData.batchId}
-                      onValueChange={(value) => setFormData({ ...formData, batchId: value })}
+                      onValueChange={(value) => setFormData({ ...formData, batchId: value || "" })}
                     >
                       <SelectTrigger id="batch">
                         <SelectValue placeholder="Select batch" />
@@ -362,7 +362,7 @@ export default function VaccinationsPage() {
                     <Label htmlFor="vaccine">Vaccine Name</Label>
                     <Select
                       value={formData.vaccineName}
-                      onValueChange={(value) => setFormData({ ...formData, vaccineName: value })}
+                      onValueChange={(value) => setFormData({ ...formData, vaccineName: value || "" })}
                     >
                       <SelectTrigger id="vaccine">
                         <SelectValue placeholder="Select vaccine" />
@@ -556,7 +556,7 @@ export default function VaccinationsPage() {
                   <Label htmlFor="filter-batch" className="text-xs text-muted-foreground">
                     Batch
                   </Label>
-                  <Select value={filterBatch} onValueChange={setFilterBatch}>
+                  <Select value={filterBatch} onValueChange={(v) => v !== null && setFilterBatch(v)}>
                     <SelectTrigger id="filter-batch" size="sm">
                       <SelectValue />
                     </SelectTrigger>

@@ -4,8 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { createCattleDailyLogSchema, type CreateCattleDailyLogInput } from "@/lib/validators/cattle";
-import { createCattleDailyLog } from "@/app/actions/cattle";
+// TODO: Backend Integration - Uncomment when backend is ready
+// import { createCattleDailyLogSchema, type CreateCattleDailyLogInput } from "@/lib/validators/cattle";
+// import { createCattleDailyLog } from "@/app/actions/cattle";
+type CreateCattleDailyLogInput = any; // Temporary placeholder
+const createCattleDailyLogSchema: any = {}; // Temporary placeholder
+const createCattleDailyLog = async (data: any) => ({ success: true }); // Temporary placeholder
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,11 +76,13 @@ export function DailyLogDialog({ cattleId, fullWidth }: DailyLogDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className={fullWidth ? "w-full gap-2" : "gap-2"} size="sm">
-          <Plus className="h-4 w-4" />
-          Record Daily Log
-        </Button>
+      <DialogTrigger
+        render={
+          <Button className={fullWidth ? "w-full gap-2" : "gap-2"} size="sm" />
+        }
+      >
+        <Plus className="h-4 w-4" />
+        Record Daily Log
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -96,7 +102,7 @@ export function DailyLogDialog({ cattleId, fullWidth }: DailyLogDialogProps) {
               max={format(new Date(), "yyyy-MM-dd")}
             />
             {errors.date && (
-              <p className="text-sm text-destructive mt-1">{errors.date.message}</p>
+              <p className="text-sm text-destructive mt-1">{String(errors.date.message)}</p>
             )}
           </div>
 

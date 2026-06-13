@@ -368,7 +368,7 @@ export default function OrderPage() {
 
                     <div>
                       <Label htmlFor="payment">Payment Method *</Label>
-                      <Select value={paymentMethod} onValueChange={setPaymentMethod} required>
+                      <Select value={paymentMethod} onValueChange={(v) => v !== null && setPaymentMethod(v)} required>
                         <SelectTrigger>
                           <SelectValue placeholder="Select payment method" />
                         </SelectTrigger>

@@ -555,6 +555,7 @@ export default function InventoryPage() {
                 <Select
                   value={addStockForm.itemId}
                   onValueChange={(value) => {
+                    if (!value) return;
                     const item = inventory.find((i) => i.id === value);
                     setAddStockForm({
                       ...addStockForm,

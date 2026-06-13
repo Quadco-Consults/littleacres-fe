@@ -170,7 +170,8 @@ export default function ReconciliationPage() {
     }));
   };
 
-  const handleCategoryChange = (category: string) => {
+  const handleCategoryChange = (category: string | null) => {
+    if (!category) return;
     setSelectedCategory(category);
     setReconciliationItems(initializeReconciliationItems(category));
   };
@@ -274,18 +275,20 @@ export default function ReconciliationPage() {
             </p>
           </div>
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button
-                className="bg-primary hover:bg-primary/90"
-                onClick={() => {
-                  setReconciliationItems(
-                    initializeReconciliationItems("ALL")
-                  );
-                }}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                New Reconciliation
-              </Button>
+            <DialogTrigger
+              render={
+                <Button
+                  className="bg-primary hover:bg-primary/90"
+                />
+              }
+              onClick={() => {
+                setReconciliationItems(
+                  initializeReconciliationItems("ALL")
+                );
+              }}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              New Reconciliation
             </DialogTrigger>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
@@ -568,7 +571,7 @@ export default function ReconciliationPage() {
                 </CardDescription>
               </div>
               <div className="flex gap-2">
-                <Select value={filterCategory} onValueChange={setFilterCategory}>
+                <Select value={filterCategory} onValueChange={(v) => v !== null && setFilterCategory(v)}>
                   <SelectTrigger className="w-[140px]">
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
@@ -582,7 +585,7 @@ export default function ReconciliationPage() {
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                <Select value={filterStatus} onValueChange={setFilterStatus}>
+                <Select value={filterStatus} onValueChange={(v) => v !== null && setFilterStatus(v)}>
                   <SelectTrigger className="w-[140px]">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>

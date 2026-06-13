@@ -271,7 +271,7 @@ export default function LivestockPage() {
                 />
               </div>
 
-              <Select value={filterType} onValueChange={setFilterType}>
+              <Select value={filterType} onValueChange={(v) => v !== null && setFilterType(v)}>
                 <SelectTrigger>
                   <SelectValue placeholder="All Types" />
                 </SelectTrigger>
@@ -283,7 +283,7 @@ export default function LivestockPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={filterGender} onValueChange={setFilterGender}>
+              <Select value={filterGender} onValueChange={(v) => v !== null && setFilterGender(v)}>
                 <SelectTrigger>
                   <SelectValue placeholder="All Genders" />
                 </SelectTrigger>
@@ -301,7 +301,7 @@ export default function LivestockPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
+              <Select value={filterStatus} onValueChange={(v) => v !== null && setFilterStatus(v)}>
                 <SelectTrigger>
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -486,8 +486,8 @@ export default function LivestockPage() {
                     <Label htmlFor="type">Type *</Label>
                     <Select
                       value={newAnimal.type}
-                      onValueChange={(value: "CATTLE" | "GOAT" | "SHEEP") =>
-                        setNewAnimal({ ...newAnimal, type: value })
+                      onValueChange={(value) =>
+                        value && setNewAnimal({ ...newAnimal, type: value as "CATTLE" | "GOAT" | "SHEEP" })
                       }
                     >
                       <SelectTrigger id="type">
@@ -515,8 +515,8 @@ export default function LivestockPage() {
                     <Label htmlFor="gender">Gender *</Label>
                     <Select
                       value={newAnimal.gender}
-                      onValueChange={(value: Livestock["gender"]) =>
-                        setNewAnimal({ ...newAnimal, gender: value })
+                      onValueChange={(value) =>
+                        value && setNewAnimal({ ...newAnimal, gender: value as Livestock["gender"] })
                       }
                     >
                       <SelectTrigger id="gender">
@@ -568,8 +568,8 @@ export default function LivestockPage() {
                     <Label htmlFor="acquisitionMethod">Acquisition Method *</Label>
                     <Select
                       value={newAnimal.acquisitionMethod}
-                      onValueChange={(value: Livestock["acquisitionMethod"]) =>
-                        setNewAnimal({ ...newAnimal, acquisitionMethod: value })
+                      onValueChange={(value) =>
+                        value && setNewAnimal({ ...newAnimal, acquisitionMethod: value as Livestock["acquisitionMethod"] })
                       }
                     >
                       <SelectTrigger id="acquisitionMethod">
@@ -638,7 +638,7 @@ export default function LivestockPage() {
                         <Label htmlFor="motherId">Mother ID (Optional)</Label>
                         <Select
                           value={newAnimal.motherId}
-                          onValueChange={(value) => setNewAnimal({ ...newAnimal, motherId: value })}
+                          onValueChange={(value) => setNewAnimal({ ...newAnimal, motherId: value || "" })}
                         >
                           <SelectTrigger id="motherId">
                             <SelectValue placeholder="Select mother" />
@@ -660,7 +660,7 @@ export default function LivestockPage() {
                         <Label htmlFor="fatherId">Father ID (Optional)</Label>
                         <Select
                           value={newAnimal.fatherId}
-                          onValueChange={(value) => setNewAnimal({ ...newAnimal, fatherId: value })}
+                          onValueChange={(value) => setNewAnimal({ ...newAnimal, fatherId: value || "" })}
                         >
                           <SelectTrigger id="fatherId">
                             <SelectValue placeholder="Select father" />

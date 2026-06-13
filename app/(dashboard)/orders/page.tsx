@@ -329,7 +329,7 @@ export default function OrdersPage() {
                   View and manage customer orders from the e-commerce platform
                 </CardDescription>
               </div>
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
+              <Select value={filterStatus} onValueChange={(v) => v !== null && setFilterStatus(v)}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="Filter by status" />
                 </SelectTrigger>
@@ -410,14 +410,16 @@ export default function OrdersPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <Dialog>
-                            <DialogTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setSelectedOrder(order)}
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
+                            <DialogTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                />
+                              }
+                              onClick={() => setSelectedOrder(order)}
+                            >
+                              <Eye className="h-4 w-4" />
                             </DialogTrigger>
                             <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
                               <DialogHeader>
@@ -524,8 +526,8 @@ export default function OrdersPage() {
                                       </Label>
                                       <Select
                                         value={selectedOrder.paymentStatus}
-                                        onValueChange={(value: CustomerOrder["paymentStatus"]) =>
-                                          updatePaymentStatus(selectedOrder.id, value)
+                                        onValueChange={(value) =>
+                                          value && updatePaymentStatus(selectedOrder.id, value as CustomerOrder["paymentStatus"])
                                         }
                                       >
                                         <SelectTrigger>
@@ -553,8 +555,8 @@ export default function OrdersPage() {
                                       </Label>
                                       <Select
                                         value={selectedOrder.orderStatus}
-                                        onValueChange={(value: CustomerOrder["orderStatus"]) =>
-                                          updateOrderStatus(selectedOrder.id, value)
+                                        onValueChange={(value) =>
+                                          value && updateOrderStatus(selectedOrder.id, value as CustomerOrder["orderStatus"])
                                         }
                                       >
                                         <SelectTrigger>
@@ -657,8 +659,8 @@ export default function OrdersPage() {
                     <Label htmlFor="paymentMethod">Payment Method *</Label>
                     <Select
                       value={orderForm.paymentMethod}
-                      onValueChange={(value: CustomerOrder["paymentMethod"]) =>
-                        setOrderForm({ ...orderForm, paymentMethod: value })
+                      onValueChange={(value) =>
+                        value && setOrderForm({ ...orderForm, paymentMethod: value as CustomerOrder["paymentMethod"] })
                       }
                     >
                       <SelectTrigger id="paymentMethod">
@@ -698,7 +700,7 @@ export default function OrdersPage() {
                     <Select
                       value={currentItem.productId}
                       onValueChange={(value) =>
-                        setCurrentItem({ ...currentItem, productId: value })
+                        setCurrentItem({ ...currentItem, productId: value || "" })
                       }
                     >
                       <SelectTrigger id="product">

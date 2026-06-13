@@ -31,7 +31,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { createStockReconciliation } from "@/app/actions/stockReconciliation";
+// TODO: Backend Integration - Uncomment when backend is ready
+// import { createStockReconciliation } from "@/app/actions/stockReconciliation";
+const createStockReconciliation: any = null; // Temporary placeholder
 import { useRouter } from "next/navigation";
 
 interface StockReconciliation {
@@ -116,11 +118,9 @@ export function StockReconciliation({
           </p>
         </div>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Conduct Stock Count
-            </Button>
+          <DialogTrigger render={<Button />}>
+            <Plus className="mr-2 h-4 w-4" />
+            Conduct Stock Count
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>

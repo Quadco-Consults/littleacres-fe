@@ -391,7 +391,7 @@ export default function SettingsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="number-format">Number Format Preference</Label>
-                <Select value={numberFormat} onValueChange={setNumberFormat}>
+                <Select value={numberFormat} onValueChange={(v) => v !== null && setNumberFormat(v)}>
                   <SelectTrigger id="number-format">
                     <SelectValue />
                   </SelectTrigger>
@@ -469,7 +469,7 @@ export default function SettingsPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="date-format">Date Format</Label>
-                <Select value={dateFormat} onValueChange={setDateFormat}>
+                <Select value={dateFormat} onValueChange={(v) => v !== null && setDateFormat(v)}>
                   <SelectTrigger id="date-format">
                     <SelectValue />
                   </SelectTrigger>
@@ -516,7 +516,7 @@ export default function SettingsPage() {
                 <Label htmlFor="first-day-week">First Day of Week</Label>
                 <Select
                   value={firstDayOfWeek}
-                  onValueChange={setFirstDayOfWeek}
+                  onValueChange={(v) => v !== null && setFirstDayOfWeek(v)}
                 >
                   <SelectTrigger id="first-day-week">
                     <SelectValue />

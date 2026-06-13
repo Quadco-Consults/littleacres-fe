@@ -24,11 +24,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  administerVaccination,
-  skipVaccination,
-  createVaccinationSchedule,
-} from "@/app/actions/vaccination";
+// TODO: Backend Integration - Uncomment when backend is ready
+// import {
+//   administerVaccination,
+//   skipVaccination,
+//   createVaccinationSchedule,
+// } from "@/app/actions/vaccination";
+const administerVaccination: any = null; // Temporary placeholder
+const skipVaccination: any = null; // Temporary placeholder
+const createVaccinationSchedule: any = null; // Temporary placeholder
 import { useRouter } from "next/navigation";
 
 interface Vaccination {
@@ -214,11 +218,9 @@ export function VaccinationList({
                           }
                         }}
                       >
-                        <DialogTrigger asChild>
-                          <Button variant="outline" size="sm">
-                            <Check className="mr-1 h-3 w-3" />
-                            Done
-                          </Button>
+                        <DialogTrigger render={<Button variant="outline" size="sm" />}>
+                          <Check className="mr-1 h-3 w-3" />
+                          Done
                         </DialogTrigger>
                         <DialogContent>
                           <DialogHeader>

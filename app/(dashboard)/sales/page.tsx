@@ -404,8 +404,8 @@ export default function SalesPage() {
                   <Label htmlFor="create-type">Product Type *</Label>
                   <Select
                     value={formData.type}
-                    onValueChange={(value: "EGGS" | "BIRDS") =>
-                      setFormData({ ...formData, type: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, type: value as "EGGS" | "BIRDS" })
                     }
                   >
                     <SelectTrigger id="create-type">
@@ -458,8 +458,8 @@ export default function SalesPage() {
                   <Label htmlFor="create-paymentMethod">Payment Method *</Label>
                   <Select
                     value={formData.paymentMethod}
-                    onValueChange={(value: "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY") =>
-                      setFormData({ ...formData, paymentMethod: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, paymentMethod: value as "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" })
                     }
                   >
                     <SelectTrigger id="create-paymentMethod">
@@ -477,8 +477,8 @@ export default function SalesPage() {
                   <Label htmlFor="create-status">Payment Status *</Label>
                   <Select
                     value={formData.status}
-                    onValueChange={(value: "PAID" | "PENDING") =>
-                      setFormData({ ...formData, status: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, status: value as "PAID" | "PENDING" })
                     }
                   >
                     <SelectTrigger id="create-status">
@@ -565,8 +565,8 @@ export default function SalesPage() {
                   <Label htmlFor="edit-type">Product Type *</Label>
                   <Select
                     value={formData.type}
-                    onValueChange={(value: "EGGS" | "BIRDS") =>
-                      setFormData({ ...formData, type: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, type: value as "EGGS" | "BIRDS" })
                     }
                   >
                     <SelectTrigger id="edit-type">
@@ -619,8 +619,8 @@ export default function SalesPage() {
                   <Label htmlFor="edit-paymentMethod">Payment Method *</Label>
                   <Select
                     value={formData.paymentMethod}
-                    onValueChange={(value: "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY") =>
-                      setFormData({ ...formData, paymentMethod: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, paymentMethod: value as "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" })
                     }
                   >
                     <SelectTrigger id="edit-paymentMethod">
@@ -638,8 +638,8 @@ export default function SalesPage() {
                   <Label htmlFor="edit-status">Payment Status *</Label>
                   <Select
                     value={formData.status}
-                    onValueChange={(value: "PAID" | "PENDING") =>
-                      setFormData({ ...formData, status: value })
+                    onValueChange={(value) =>
+                      value && setFormData({ ...formData, status: value as "PAID" | "PENDING" })
                     }
                   >
                     <SelectTrigger id="edit-status">

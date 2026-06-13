@@ -15,14 +15,14 @@ interface MetricsChartProps {
   data: Array<{ date: string; value: number }>;
   title: string;
   color?: string;
-  valueFormatter?: (value: number) => string;
+  valueFormatter?: (value: number | undefined) => string;
 }
 
 export function MetricsChart({
   data,
   title,
   color = "#10b981",
-  valueFormatter = (value) => value.toString(),
+  valueFormatter = (value) => value?.toString() || "0",
 }: MetricsChartProps) {
   return (
     <Card>
@@ -49,7 +49,7 @@ export function MetricsChart({
               tick={{ fill: "hsl(var(--muted-foreground))" }}
             />
             <Tooltip
-              formatter={valueFormatter}
+              formatter={valueFormatter as any}
               contentStyle={{
                 backgroundColor: "hsl(var(--background))",
                 border: "1px solid hsl(var(--border))",

@@ -442,7 +442,7 @@ export default function ProductionPage() {
               <Label htmlFor="create-batch">Batch *</Label>
               <Select
                 value={formData.batchId}
-                onValueChange={(value) => setFormData({ ...formData, batchId: value })}
+                onValueChange={(value) => setFormData({ ...formData, batchId: value || "" })}
               >
                 <SelectTrigger id="create-batch">
                   <SelectValue placeholder="Select batch" />
@@ -487,8 +487,8 @@ export default function ProductionPage() {
               <Label htmlFor="create-grade">Quality Grade *</Label>
               <Select
                 value={formData.qualityGrade}
-                onValueChange={(value: "A" | "B" | "C") =>
-                  setFormData({ ...formData, qualityGrade: value })
+                onValueChange={(value) =>
+                  value && setFormData({ ...formData, qualityGrade: value as "A" | "B" | "C" })
                 }
               >
                 <SelectTrigger id="create-grade">
@@ -557,7 +557,7 @@ export default function ProductionPage() {
               <Label htmlFor="edit-batch">Batch *</Label>
               <Select
                 value={formData.batchId}
-                onValueChange={(value) => setFormData({ ...formData, batchId: value })}
+                onValueChange={(value) => setFormData({ ...formData, batchId: value || "" })}
               >
                 <SelectTrigger id="edit-batch">
                   <SelectValue placeholder="Select batch" />
@@ -602,8 +602,8 @@ export default function ProductionPage() {
               <Label htmlFor="edit-grade">Quality Grade *</Label>
               <Select
                 value={formData.qualityGrade}
-                onValueChange={(value: "A" | "B" | "C") =>
-                  setFormData({ ...formData, qualityGrade: value })
+                onValueChange={(value) =>
+                  value && setFormData({ ...formData, qualityGrade: value as "A" | "B" | "C" })
                 }
               >
                 <SelectTrigger id="edit-grade">
