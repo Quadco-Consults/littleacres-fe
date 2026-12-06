@@ -1,649 +1,391 @@
 "use client";
 
-import { useState } from "react";
-import { mockBatches, mockDashboardStats } from "@/lib/mockData";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { addDays, startOfDay } from "date-fns";
+import { toast } from "sonner";
+import { ArrowRight, Egg, Info, Package, Pencil, Plus, ShieldAlert, Star, Trash2 } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useCollection, useDB, newId } from "@/lib/store";
+import { activeBatches, dailyTotals } from "@/lib/data/metrics";
+import type { ProductionRecord } from "@/lib/data/types";
+import { formatDate, formatNumber, formatPercent, toDateKey } from "@/lib/format";
+import { Page, PageHeader, KpiGrid, KpiCard, EmptyState } from "@/components/shared/Page";
+import { useConfirm } from "@/components/shared/ConfirmDialog";
+import { ChartCard, CHART, dayLabel, dayTick } from "@/components/reports/ChartCard";
+import { ProductionFormDialog, type ProductionInput } from "@/components/reports/ProductionFormDialog";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Egg, TrendingUp, Calendar, Plus, Edit, Trash2 } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import { format } from "date-fns";
+import { Badge } from "@/components/ui/badge";
 
-interface ProductionRecord {
-  id: string;
-  date: Date;
-  batchId: string;
-  batchCode: string;
-  eggsCollected: number;
-  brokenEggs: number;
-  qualityGrade: "A" | "B" | "C";
-  notes?: string;
+const WINDOW_DAYS = 14;
+const GRADE_VARIANT = { A: "success", B: "info", C: "warning" } as const;
+
+function GradeBadge({ grade }: { grade: ProductionRecord["qualityGrade"] }) {
+  return <Badge variant={GRADE_VARIANT[grade]}>Grade {grade}</Badge>;
 }
 
 export default function ProductionPage() {
-  const [productionRecords, setProductionRecords] = useState<ProductionRecord[]>([]);
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [selectedRecord, setSelectedRecord] = useState<ProductionRecord | null>(null);
+  const [records, setRecords] = useCollection("production");
+  const batches = useDB((db) => db.batches);
+  const dailyLogs = useDB((db) => db.dailyLogs);
+  const settings = useDB((db) => db.settings);
+  const confirm = useConfirm();
 
-  // Form state
-  const [formData, setFormData] = useState({
-    date: format(new Date(), "yyyy-MM-dd"),
-    batchId: "",
-    eggsCollected: "",
-    brokenEggs: "",
-    qualityGrade: "A" as "A" | "B" | "C",
-    notes: "",
-  });
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<ProductionRecord | null>(null);
 
-  // Reset form
-  const resetForm = () => {
-    setFormData({
-      date: format(new Date(), "yyyy-MM-dd"),
-      batchId: "",
-      eggsCollected: "",
-      brokenEggs: "",
-      qualityGrade: "A",
-      notes: "",
-    });
-  };
+  const eggsPerCrate = settings.eggsPerCrate || 30;
+  const today = useMemo(() => new Date(), []);
+  const windowStart = toDateKey(startOfDay(addDays(today, -(WINDOW_DAYS - 1))));
 
-  // Create production record
-  const handleCreate = () => {
-    const batch = mockBatches.find((b) => b.id === formData.batchId);
-    if (!batch) return;
+  const batchOptions = useMemo(() => {
+    const layers = activeBatches(batches).filter((b) => b.type === "LAYER");
+    const current = editing ? batches.find((b) => b.id === editing.batchId) : undefined;
+    return current && !layers.includes(current) ? [...layers, current] : layers;
+  }, [batches, editing]);
 
-    const newRecord: ProductionRecord = {
-      id: `prod-${Date.now()}`,
-      date: new Date(formData.date),
-      batchId: formData.batchId,
-      batchCode: batch.batchCode,
-      eggsCollected: parseInt(formData.eggsCollected),
-      brokenEggs: parseInt(formData.brokenEggs),
-      qualityGrade: formData.qualityGrade,
-      notes: formData.notes,
-    };
-
-    setProductionRecords([newRecord, ...productionRecords]);
-    setCreateDialogOpen(false);
-    resetForm();
-  };
-
-  // Open edit dialog
-  const handleOpenEdit = (record: ProductionRecord) => {
-    setSelectedRecord(record);
-    setFormData({
-      date: format(record.date, "yyyy-MM-dd"),
-      batchId: record.batchId,
-      eggsCollected: record.eggsCollected.toString(),
-      brokenEggs: record.brokenEggs.toString(),
-      qualityGrade: record.qualityGrade,
-      notes: record.notes || "",
-    });
-    setEditDialogOpen(true);
-  };
-
-  // Update production record
-  const handleUpdate = () => {
-    if (!selectedRecord) return;
-
-    const batch = mockBatches.find((b) => b.id === formData.batchId);
-    if (!batch) return;
-
-    const updatedRecord: ProductionRecord = {
-      ...selectedRecord,
-      date: new Date(formData.date),
-      batchId: formData.batchId,
-      batchCode: batch.batchCode,
-      eggsCollected: parseInt(formData.eggsCollected),
-      brokenEggs: parseInt(formData.brokenEggs),
-      qualityGrade: formData.qualityGrade,
-      notes: formData.notes,
-    };
-
-    setProductionRecords(
-      productionRecords.map((r) => (r.id === selectedRecord.id ? updatedRecord : r))
-    );
-    setEditDialogOpen(false);
-    setSelectedRecord(null);
-    resetForm();
-  };
-
-  // Delete production record
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to delete this production record?")) {
-      setProductionRecords(productionRecords.filter((r) => r.id !== id));
-    }
-  };
-
-  // Calculate production metrics
-  const layerBatches = mockBatches.filter((b) => b.type === "LAYER");
-  const totalLayers = layerBatches.reduce(
-    (sum, b) => sum + b.currentCount,
-    0
+  const sorted = useMemo(
+    () => [...records].sort((a, b) => b.date.getTime() - a.date.getTime() || a.batchCode.localeCompare(b.batchCode)),
+    [records]
   );
-  const todayEggs = mockDashboardStats.totalEggsToday;
-  const hdp = totalLayers > 0 ? (todayEggs / totalLayers) * 100 : 0;
+  const recent = useMemo(() => sorted.filter((r) => toDateKey(r.date) >= windowStart), [sorted, windowStart]);
 
-  // Calculate 7-day average
-  const sevenDayAvg =
-    mockDashboardStats.eggProductionTrend.reduce(
-      (sum, day) => sum + day.eggs,
-      0
-    ) / mockDashboardStats.eggProductionTrend.length;
+  const kpis = useMemo(() => {
+    const graded = recent.reduce((t, r) => t + r.eggsCollected, 0);
+    const broken = recent.reduce((t, r) => t + r.brokenEggs, 0);
+    const gradeA = recent.filter((r) => r.qualityGrade === "A").reduce((t, r) => t + r.eggsCollected, 0);
+    const good = Math.max(0, graded - broken);
+    return {
+      graded,
+      broken,
+      brokenRate: graded ? (broken / graded) * 100 : 0,
+      gradeAShare: graded ? (gradeA / graded) * 100 : 0,
+      crates: Math.floor(good / eggsPerCrate),
+      looseEggs: good % eggsPerCrate,
+    };
+  }, [recent, eggsPerCrate]);
+
+  const chartData = useMemo(() => {
+    const days = dailyTotals([], WINDOW_DAYS, today).map((d) => ({ date: d.date, good: 0, broken: 0 }));
+    const index = new Map(days.map((d, i) => [d.date, i]));
+    for (const r of recent) {
+      const i = index.get(toDateKey(r.date));
+      if (i === undefined) continue;
+      days[i]!.good += Math.max(0, r.eggsCollected - r.brokenEggs);
+      days[i]!.broken += r.brokenEggs;
+    }
+    return days;
+  }, [recent, today]);
+
+  // Read-only comparison with the Daily Log, the source of truth for eggs collected per batch.
+  const comparison = useMemo(() => {
+    const logDays = dailyTotals(dailyLogs, 7, today);
+    const start = logDays[0]!.date;
+    const graded = records.filter((r) => toDateKey(r.date) >= start).reduce((t, r) => t + r.eggsCollected, 0);
+    const logged = logDays.reduce((t, d) => t + d.eggs, 0);
+    return { logged, graded, ungraded: Math.max(0, logged - graded) };
+  }, [dailyLogs, records, today]);
+
+  const byBatch = useMemo(() => {
+    const map = new Map<string, { batchCode: string; eggs: number; broken: number; days: number }>();
+    for (const r of recent) {
+      const row = map.get(r.batchId) ?? { batchCode: r.batchCode, eggs: 0, broken: 0, days: 0 };
+      row.eggs += r.eggsCollected;
+      row.broken += r.brokenEggs;
+      row.days += 1;
+      map.set(r.batchId, row);
+    }
+    return [...map.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.eggs - a.eggs);
+  }, [recent]);
+
+  const openNew = () => {
+    setEditing(null);
+    setDialogOpen(true);
+  };
+  const openEdit = (r: ProductionRecord) => {
+    setEditing(r);
+    setDialogOpen(true);
+  };
+
+  const save = (input: ProductionInput) => {
+    const batchCode = batches.find((b) => b.id === input.batchId)?.batchCode ?? "";
+    const fields = {
+      date: new Date(`${input.date}T08:00:00`),
+      batchId: input.batchId,
+      batchCode,
+      eggsCollected: input.eggsCollected,
+      brokenEggs: input.brokenEggs,
+      qualityGrade: input.qualityGrade,
+      notes: input.notes,
+    };
+    if (editing) {
+      setRecords((prev) => prev.map((r) => (r.id === editing.id ? { ...r, ...fields } : r)));
+      toast.success("Grading record updated");
+    } else {
+      setRecords((prev) => [{ id: newId("prod"), ...fields }, ...prev]);
+      toast.success(`Recorded ${formatNumber(input.eggsCollected)} eggs for ${batchCode}`);
+    }
+    setDialogOpen(false);
+  };
+
+  const remove = async (r: ProductionRecord) => {
+    const ok = await confirm({
+      title: "Delete grading record?",
+      description: `${r.batchCode} on ${formatDate(r.date)} (${formatNumber(r.eggsCollected)} eggs) will be removed.`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    setRecords((prev) => prev.filter((x) => x.id !== r.id));
+    toast.success("Grading record deleted");
+  };
+
+  const actions = (r: ProductionRecord) => (
+    <>
+      <Button size="icon" variant="ghost" onClick={() => openEdit(r)} aria-label={`Edit ${r.batchCode} on ${formatDate(r.date)}`}>
+        <Pencil />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        className="text-danger hover:text-danger"
+        onClick={() => remove(r)}
+        aria-label={`Delete ${r.batchCode} on ${formatDate(r.date)}`}
+      >
+        <Trash2 />
+      </Button>
+    </>
+  );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Egg Production</h1>
-          <p className="text-muted-foreground mt-1">
-            Monitor daily egg production and trends
-          </p>
+    <Page>
+      <PageHeader
+        title="Egg production"
+        description="Grading and breakages per batch. Figures cover the last 14 days."
+        actions={
+          <Button onClick={openNew} className="gap-2">
+            <Plus aria-hidden /> Record grading
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col gap-3 rounded-xl border bg-info-soft/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-3">
+          <Info className="mt-0.5 size-5 shrink-0 text-info" aria-hidden />
+          <div className="text-sm">
+            <p className="font-medium text-foreground">Daily egg counts are recorded in the Daily Log.</p>
+            <p className="text-muted-foreground">
+              Last 7 days: <span className="tabular font-medium text-foreground">{formatNumber(comparison.logged)}</span> eggs
+              logged, <span className="tabular font-medium text-foreground">{formatNumber(comparison.graded)}</span> graded
+              here
+              {comparison.ungraded > 0 && (
+                <>
+                  {" "}
+                  (<span className="tabular">{formatNumber(comparison.ungraded)}</span> not yet graded)
+                </>
+              )}
+              .
+            </p>
+          </div>
         </div>
-        <Button className="gap-2" onClick={() => setCreateDialogOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Record Production
+        <Button variant="outline" render={<Link href="/daily-log" />} nativeButton={false} className="gap-1.5">
+          Open Daily Log <ArrowRight aria-hidden />
         </Button>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Today's Eggs
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold flex items-center gap-2">
-              <Egg className="h-5 w-5 text-primary" />
-              {todayEggs.toLocaleString()}
-            </div>
-          </CardContent>
-        </Card>
+      <KpiGrid>
+        <KpiCard label="Eggs graded" value={formatNumber(kpis.graded)} icon={Egg} tone="harvest" hint="Last 14 days" />
+        <KpiCard
+          label="Saleable crates"
+          value={formatNumber(kpis.crates)}
+          icon={Package}
+          tone="primary"
+          hint={`${eggsPerCrate} eggs/crate${kpis.looseEggs ? ` · ${kpis.looseEggs} loose` : ""}`}
+        />
+        <KpiCard
+          label="Breakage rate"
+          value={formatPercent(kpis.brokenRate)}
+          icon={ShieldAlert}
+          tone={kpis.brokenRate > 2 ? "warning" : "neutral"}
+          hint={`${formatNumber(kpis.broken)} broken`}
+        />
+        <KpiCard label="Grade A share" value={formatPercent(kpis.gradeAShare)} icon={Star} tone="info" hint="Of eggs graded" />
+      </KpiGrid>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              HDP %
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{hdp.toFixed(1)}%</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Hen-Day Production
-            </p>
-          </CardContent>
-        </Card>
+      <ChartCard
+        title="Graded eggs per day"
+        description="Saleable vs broken eggs, last 14 days"
+        summary={`${formatNumber(kpis.graded)} eggs graded over 14 days, ${formatNumber(kpis.broken)} broken.`}
+        empty={recent.length === 0}
+        emptyText="No grading recorded in the last 14 days."
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData} margin={{ top: 8, right: 8, bottom: 16, left: 8 }}>
+            <CartesianGrid {...CHART.grid} />
+            <XAxis
+              dataKey="date"
+              tickFormatter={dayTick}
+              tick={CHART.tick}
+              tickLine={false}
+              axisLine={{ stroke: "var(--border)" }}
+              minTickGap={16}
+              label={{ value: "Date", position: "insideBottom", offset: -10, ...CHART.axisLabel }}
+            />
+            <YAxis
+              tick={CHART.tick}
+              tickLine={false}
+              axisLine={false}
+              width={56}
+              tickFormatter={(v: number) => formatNumber(v)}
+              label={{ value: "Eggs", angle: -90, position: "insideLeft", ...CHART.axisLabel }}
+            />
+            <Tooltip
+              contentStyle={CHART.tooltip}
+              labelStyle={CHART.tooltipLabel}
+              cursor={CHART.cursor}
+              labelFormatter={dayLabel}
+              formatter={(v) => `${formatNumber(Number(v))} eggs`}
+            />
+            <Legend verticalAlign="top" height={28} wrapperStyle={CHART.legend} />
+            <Bar dataKey="good" name="Saleable" stackId="eggs" fill="var(--chart-1)" />
+            <Bar dataKey="broken" name="Broken" stackId="eggs" fill="var(--chart-4)" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              7-Day Average
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-green-600" />
-              {Math.round(sevenDayAvg).toLocaleString()}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Active Layers
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {totalLayers.toLocaleString()}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {layerBatches.length} batches
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Production Trend Chart */}
-      <Card>
-        <CardHeader>
-          <CardTitle>7-Day Production Trend</CardTitle>
-          <CardDescription>Daily egg production over the last week</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={mockDashboardStats.eggProductionTrend}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(value) => format(new Date(value), "MMM dd")}
-              />
-              <YAxis />
-              <Tooltip
-                labelFormatter={(value) =>
-                  format(new Date(value), "MMMM dd, yyyy")
-                }
-              />
-              <Line
-                type="monotone"
-                dataKey="eggs"
-                stroke="#1F7A3A"
-                strokeWidth={2}
-                dot={{ fill: "#1F7A3A" }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
-
-      {/* Production by Batch */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Production by Batch</CardTitle>
-          <CardDescription>Egg production breakdown by layer batch</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Batch Code</TableHead>
-                <TableHead className="text-right">Birds</TableHead>
-                <TableHead className="text-right">Today's Eggs</TableHead>
-                <TableHead className="text-right">HDP %</TableHead>
-                <TableHead className="text-right">Age (weeks)</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {layerBatches.map((batch) => {
-                const age = Math.floor(
-                  (Date.now() - batch.arrivalDate.getTime()) /
-                    (1000 * 60 * 60 * 24 * 7)
-                );
-                // Simulate eggs based on batch (oldest produces most)
-                const batchEggs =
-                  batch.batchCode === "L-2026-001"
-                    ? 1650
-                    : batch.batchCode === "L-2026-003"
-                    ? 0
-                    : 0;
-                const batchHdp =
-                  batch.currentCount > 0
-                    ? (batchEggs / batch.currentCount) * 100
-                    : 0;
-
-                return (
-                  <TableRow key={batch.id}>
-                    <TableCell className="font-medium">
-                      {batch.batchCode}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {batch.currentCount.toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-right font-medium">
-                      {batchEggs.toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {batchHdp.toFixed(1)}%
-                    </TableCell>
-                    <TableCell className="text-right">{age}w</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          batchEggs > 0 ? "default" : "secondary"
-                        }
-                      >
-                        {batchEggs > 0 ? "Laying" : "Pre-laying"}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      {/* Production Records Table */}
-      {productionRecords.length > 0 && (
+      {byBatch.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Production Records</CardTitle>
-            <CardDescription>Recent egg production entries</CardDescription>
+            <CardTitle className="text-base">By batch</CardTitle>
+            <CardDescription>Last 14 days of grading per batch.</CardDescription>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Batch</TableHead>
-                  <TableHead className="text-right">Eggs Collected</TableHead>
-                  <TableHead className="text-right">Broken</TableHead>
-                  <TableHead>Quality</TableHead>
-                  <TableHead>Notes</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {productionRecords.map((record) => (
-                  <TableRow key={record.id}>
-                    <TableCell>{format(record.date, "MMM dd, yyyy")}</TableCell>
-                    <TableCell className="font-medium">{record.batchCode}</TableCell>
-                    <TableCell className="text-right font-medium">
-                      {record.eggsCollected.toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-right text-red-600">
-                      {record.brokenEggs}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={record.qualityGrade === "A" ? "default" : "secondary"}>
-                        Grade {record.qualityGrade}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="max-w-[200px] truncate">
-                      {record.notes || "-"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleOpenEdit(record)}
-                        >
-                          <Edit className="h-3 w-3" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleDelete(record.id)}
-                        >
-                          <Trash2 className="h-3 w-3 text-red-600" />
-                        </Button>
+            <ul className="divide-y">
+              {byBatch.map((b) => {
+                const good = Math.max(0, b.eggs - b.broken);
+                return (
+                  <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+                    <div>
+                      <p className="font-medium text-foreground">{b.batchCode}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {b.days} record{b.days === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <dl className="grid grid-cols-3 gap-4 text-right text-sm">
+                      <div>
+                        <dt className="text-muted-foreground">Eggs</dt>
+                        <dd className="tabular font-medium">{formatNumber(b.eggs)}</dd>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                      <div>
+                        <dt className="text-muted-foreground">Broken</dt>
+                        <dd className="tabular font-medium">{formatPercent(b.eggs ? (b.broken / b.eggs) * 100 : 0)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Crates</dt>
+                        <dd className="tabular font-medium">{formatNumber(Math.floor(good / eggsPerCrate))}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
           </CardContent>
         </Card>
       )}
 
-      {/* Create Production Dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Plus className="h-5 w-5 text-primary" />
-              Record Production
-            </DialogTitle>
-            <DialogDescription>
-              Add a new egg production record for a batch
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="create-date">Date *</Label>
-              <Input
-                id="create-date"
-                type="date"
-                value={formData.date}
-                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="create-batch">Batch *</Label>
-              <Select
-                value={formData.batchId}
-                onValueChange={(value) => setFormData({ ...formData, batchId: value || "" })}
-              >
-                <SelectTrigger id="create-batch">
-                  <SelectValue placeholder="Select batch" />
-                </SelectTrigger>
-                <SelectContent>
-                  {layerBatches.map((batch) => (
-                    <SelectItem key={batch.id} value={batch.id}>
-                      {batch.batchCode} ({batch.currentCount} birds)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="create-eggs">Eggs Collected *</Label>
-                <Input
-                  id="create-eggs"
-                  type="number"
-                  min="0"
-                  value={formData.eggsCollected}
-                  onChange={(e) => setFormData({ ...formData, eggsCollected: e.target.value })}
-                  placeholder="e.g., 1650"
-                />
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Grading records</CardTitle>
+          <CardDescription>All records, newest first.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {sorted.length === 0 ? (
+            <EmptyState
+              icon={Egg}
+              title="No grading records yet"
+              description="Record how many eggs were graded, how many broke, and the grade."
+              action={
+                <Button onClick={openNew} className="gap-2">
+                  <Plus aria-hidden /> Record grading
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              <ul className="space-y-3 md:hidden">
+                {sorted.map((r) => (
+                  <li key={r.id} className="rounded-lg border p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-foreground">{r.batchCode}</p>
+                        <p className="text-sm text-muted-foreground">{formatDate(r.date)}</p>
+                      </div>
+                      <GradeBadge grade={r.qualityGrade} />
+                    </div>
+                    <p className="tabular mt-2 text-sm">
+                      <span className="font-medium">{formatNumber(r.eggsCollected)}</span> eggs ·{" "}
+                      {formatNumber(r.brokenEggs)} broken ·{" "}
+                      {formatNumber(Math.floor(Math.max(0, r.eggsCollected - r.brokenEggs) / eggsPerCrate))} crates
+                    </p>
+                    {r.notes && <p className="mt-1 text-sm text-muted-foreground">{r.notes}</p>}
+                    <div className="mt-2 flex justify-end gap-1">{actions(r)}</div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Batch</TableHead>
+                      <TableHead className="text-right">Eggs graded</TableHead>
+                      <TableHead className="text-right">Broken</TableHead>
+                      <TableHead className="text-right">Crates</TableHead>
+                      <TableHead>Grade</TableHead>
+                      <TableHead>Notes</TableHead>
+                      <TableHead className="text-right">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sorted.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="tabular">{formatDate(r.date)}</TableCell>
+                        <TableCell className="font-medium">{r.batchCode}</TableCell>
+                        <TableCell className="tabular text-right font-medium">{formatNumber(r.eggsCollected)}</TableCell>
+                        <TableCell className="tabular text-right">{formatNumber(r.brokenEggs)}</TableCell>
+                        <TableCell className="tabular text-right">
+                          {formatNumber(Math.floor(Math.max(0, r.eggsCollected - r.brokenEggs) / eggsPerCrate))}
+                        </TableCell>
+                        <TableCell>
+                          <GradeBadge grade={r.qualityGrade} />
+                        </TableCell>
+                        <TableCell className="max-w-52 truncate text-muted-foreground" title={r.notes}>
+                          {r.notes || "—"}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-1">{actions(r)}</div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
-              <div className="space-y-2">
-                <Label htmlFor="create-broken">Broken Eggs</Label>
-                <Input
-                  id="create-broken"
-                  type="number"
-                  min="0"
-                  value={formData.brokenEggs}
-                  onChange={(e) => setFormData({ ...formData, brokenEggs: e.target.value })}
-                  placeholder="e.g., 5"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="create-grade">Quality Grade *</Label>
-              <Select
-                value={formData.qualityGrade}
-                onValueChange={(value) =>
-                  value && setFormData({ ...formData, qualityGrade: value as "A" | "B" | "C" })
-                }
-              >
-                <SelectTrigger id="create-grade">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="A">Grade A (Premium)</SelectItem>
-                  <SelectItem value="B">Grade B (Standard)</SelectItem>
-                  <SelectItem value="C">Grade C (Low)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="create-notes">Notes (Optional)</Label>
-              <Textarea
-                id="create-notes"
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Any observations or notes..."
-                rows={2}
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-4 border-t">
-              <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={handleCreate}
-                disabled={!formData.date || !formData.batchId || !formData.eggsCollected}
-              >
-                Record Production
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Production Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Edit className="h-5 w-5 text-primary" />
-              Edit Production Record
-            </DialogTitle>
-            <DialogDescription>
-              Update production record details
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-date">Date *</Label>
-              <Input
-                id="edit-date"
-                type="date"
-                value={formData.date}
-                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-batch">Batch *</Label>
-              <Select
-                value={formData.batchId}
-                onValueChange={(value) => setFormData({ ...formData, batchId: value || "" })}
-              >
-                <SelectTrigger id="edit-batch">
-                  <SelectValue placeholder="Select batch" />
-                </SelectTrigger>
-                <SelectContent>
-                  {layerBatches.map((batch) => (
-                    <SelectItem key={batch.id} value={batch.id}>
-                      {batch.batchCode} ({batch.currentCount} birds)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-eggs">Eggs Collected *</Label>
-                <Input
-                  id="edit-eggs"
-                  type="number"
-                  min="0"
-                  value={formData.eggsCollected}
-                  onChange={(e) => setFormData({ ...formData, eggsCollected: e.target.value })}
-                  placeholder="e.g., 1650"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-broken">Broken Eggs</Label>
-                <Input
-                  id="edit-broken"
-                  type="number"
-                  min="0"
-                  value={formData.brokenEggs}
-                  onChange={(e) => setFormData({ ...formData, brokenEggs: e.target.value })}
-                  placeholder="e.g., 5"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-grade">Quality Grade *</Label>
-              <Select
-                value={formData.qualityGrade}
-                onValueChange={(value) =>
-                  value && setFormData({ ...formData, qualityGrade: value as "A" | "B" | "C" })
-                }
-              >
-                <SelectTrigger id="edit-grade">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="A">Grade A (Premium)</SelectItem>
-                  <SelectItem value="B">Grade B (Standard)</SelectItem>
-                  <SelectItem value="C">Grade C (Low)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-notes">Notes (Optional)</Label>
-              <Textarea
-                id="edit-notes"
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Any observations or notes..."
-                rows={2}
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-4 border-t">
-              <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={handleUpdate}
-                disabled={!formData.date || !formData.batchId || !formData.eggsCollected}
-              >
-                Update Record
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-      </div>
-    </div>
+      <ProductionFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        record={editing}
+        batches={batchOptions}
+        onSave={save}
+      />
+    </Page>
   );
 }

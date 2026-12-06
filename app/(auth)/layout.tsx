@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Login - Little Acres Farm",
+  title: "Sign in",
   description: "Login to Little Acres Farm Management System",
 };
 

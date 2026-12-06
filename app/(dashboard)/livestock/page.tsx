@@ -1,714 +1,321 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  mockLivestock,
-  calculateAge,
-  getTotalMilkProduction,
-  getTotalCalves,
-  type Livestock,
-} from "@/lib/mockLivestock";
-import { formatCurrency } from "@/lib/mockData";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { useRouter } from "next/navigation";
+import { Baby, Beef, Milk, MoreVertical, Pencil, Plus, Rabbit, Search, Trash2, Wallet } from "lucide-react";
+import { useCollection, useDB } from "@/lib/store";
+import type { Livestock } from "@/lib/data/types";
+import { formatCompactCurrency, formatCurrency, formatDate, formatNumber } from "@/lib/format";
+import { EmptyState, KpiCard, KpiGrid, Page, PageHeader } from "@/components/shared/Page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AnimalFormDialog } from "@/components/livestock/AnimalFormDialog";
+import { OptionSelect } from "@/components/livestock/OptionSelect";
+import { useDeleteAnimal } from "@/components/livestock/useDeleteAnimal";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Rabbit,
-  Plus,
-  Search,
-  Eye,
-  Milk,
-  Baby,
-  TrendingUp,
-  Beef,
-  Calendar,
-} from "lucide-react";
-import { format } from "date-fns";
-import { ImageUpload } from "@/components/ui/image-upload";
+  ACQUISITION_LABELS,
+  GENDER_LABELS,
+  STATUS_LABELS,
+  STATUS_TONE,
+  TYPE_LABELS,
+  ageLabel,
+  calvesCount,
+  displayName,
+  isDairyCow,
+  milkTotal,
+} from "@/components/livestock/utils";
+
+const TYPE_FILTER = { ALL: "All types", ...TYPE_LABELS };
+const GENDER_FILTER = { ALL: "All sexes", ...GENDER_LABELS };
+const STATUS_FILTER = { ALL: "All statuses", ...STATUS_LABELS };
 
 export default function LivestockPage() {
-  const [livestock, setLivestock] = useState<Livestock[]>(mockLivestock);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterType, setFilterType] = useState<string>("ALL");
-  const [filterGender, setFilterGender] = useState<string>("ALL");
-  const [filterStatus, setFilterStatus] = useState<string>("ACTIVE");
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const router = useRouter();
+  const [livestock] = useCollection("livestock");
+  const milkRecords = useDB((db) => db.milkRecords);
+  const calvingRecords = useDB((db) => db.calvingRecords);
+  const deleteAnimal = useDeleteAnimal();
 
-  // New animal form state
-  const [newAnimal, setNewAnimal] = useState({
-    tagNumber: "",
-    name: "",
-    type: "CATTLE" as "CATTLE" | "GOAT" | "SHEEP",
-    breed: "",
-    gender: "COW" as Livestock["gender"],
-    dateOfBirth: "",
-    acquisitionMethod: "PURCHASED" as Livestock["acquisitionMethod"],
-    acquisitionDate: "",
-    acquisitionCost: "",
-    currentWeight: "",
-    location: "",
-    motherId: "",
-    fatherId: "",
-    image: "" as string | null,
-  });
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState<keyof typeof TYPE_FILTER>("ALL");
+  const [gender, setGender] = useState<keyof typeof GENDER_FILTER>("ALL");
+  const [status, setStatus] = useState<keyof typeof STATUS_FILTER>("ACTIVE");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Livestock | undefined>();
 
-  // Handler functions
-  const handleCreateAnimal = () => {
-    const animal: Livestock = {
-      id: `liv-${String(livestock.length + 1).padStart(3, "0")}`,
-      tagNumber: newAnimal.tagNumber,
-      name: newAnimal.name || undefined,
-      type: newAnimal.type,
-      breed: newAnimal.breed,
-      gender: newAnimal.gender,
-      dateOfBirth: new Date(newAnimal.dateOfBirth),
-      acquisitionMethod: newAnimal.acquisitionMethod,
-      acquisitionDate: new Date(newAnimal.acquisitionDate),
-      acquisitionCost: newAnimal.acquisitionCost ? parseFloat(newAnimal.acquisitionCost) : undefined,
-      currentWeight: newAnimal.currentWeight ? parseFloat(newAnimal.currentWeight) : undefined,
-      status: "ACTIVE",
-      location: newAnimal.location,
-      motherId: newAnimal.motherId || undefined,
-      fatherId: newAnimal.fatherId || undefined,
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return livestock
+      .filter(
+        (a) =>
+          (!q ||
+            a.tagNumber.toLowerCase().includes(q) ||
+            a.name?.toLowerCase().includes(q) ||
+            a.breed.toLowerCase().includes(q) ||
+            a.location.toLowerCase().includes(q)) &&
+          (type === "ALL" || a.type === type) &&
+          (gender === "ALL" || a.gender === gender) &&
+          (status === "ALL" || a.status === status)
+      )
+      .sort((a, b) => a.tagNumber.localeCompare(b.tagNumber));
+  }, [livestock, search, type, gender, status]);
+
+  const stats = useMemo(() => {
+    const active = livestock.filter((a) => a.status === "ACTIVE");
+    return {
+      active: active.length,
+      cattle: active.filter((a) => a.type === "CATTLE").length,
+      smallRuminants: active.filter((a) => a.type !== "CATTLE").length,
+      milkingCows: active.filter(isDairyCow).length,
+      value: active.reduce((sum, a) => sum + (a.acquisitionCost ?? 0), 0),
     };
+  }, [livestock]);
 
-    setLivestock([...livestock, animal]);
-    setCreateDialogOpen(false);
+  const production = useMemo(() => {
+    const map = new Map<string, { milk7: number; calves: number }>();
+    livestock.filter(isDairyCow).forEach((a) =>
+      map.set(a.id, { milk7: milkTotal(milkRecords, a.id, 7), calves: calvesCount(calvingRecords, a.id) })
+    );
+    return map;
+  }, [livestock, milkRecords, calvingRecords]);
 
-    // Reset form
-    setNewAnimal({
-      tagNumber: "",
-      name: "",
-      type: "CATTLE",
-      breed: "",
-      gender: "COW",
-      dateOfBirth: "",
-      acquisitionMethod: "PURCHASED",
-      acquisitionDate: "",
-      acquisitionCost: "",
-      currentWeight: "",
-      location: "",
-      motherId: "",
-      fatherId: "",
-      image: "" as string | null,
-    });
+  const filtersActive = search !== "" || type !== "ALL" || gender !== "ALL" || status !== "ALL";
+  const clearFilters = () => {
+    setSearch("");
+    setType("ALL");
+    setGender("ALL");
+    setStatus("ALL");
   };
 
-  const handleOpenCreateDialog = () => {
-    // Generate next tag number
-    const typePrefix = "CATTLE";
-    const year = new Date().getFullYear();
-    const count = livestock.filter(a => a.type === "CATTLE").length + 1;
-    const suggestedTag = `${typePrefix.substring(0, 3)}-${year}-${String(count).padStart(3, "0")}`;
-
-    setNewAnimal({
-      ...newAnimal,
-      tagNumber: suggestedTag,
-      acquisitionDate: format(new Date(), "yyyy-MM-dd"),
-    });
-    setCreateDialogOpen(true);
+  const openAdd = () => {
+    setEditing(undefined);
+    setFormOpen(true);
+  };
+  const openEdit = (animal: Livestock) => {
+    setEditing(animal);
+    setFormOpen(true);
   };
 
-  // Filter livestock
-  const filteredLivestock = livestock.filter((animal) => {
-    const matchesSearch =
-      animal.tagNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      animal.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      animal.breed.toLowerCase().includes(searchTerm.toLowerCase());
+  const rowMenu = (animal: Livestock) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon" aria-label={`Actions for ${displayName(animal)}`} />}
+      >
+        <MoreVertical />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => router.push(`/livestock/${animal.id}`)}>View profile</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => openEdit(animal)}>
+          <Pencil /> Edit
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => void deleteAnimal(animal)}>
+          <Trash2 /> Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
-    const matchesType = filterType === "ALL" || animal.type === filterType;
-    const matchesGender = filterGender === "ALL" || animal.gender === filterGender;
-    const matchesStatus = filterStatus === "ALL" || animal.status === filterStatus;
-
-    return matchesSearch && matchesType && matchesGender && matchesStatus;
-  });
-
-  // Calculate stats
-  const totalAnimals = livestock.filter((a) => a.status === "ACTIVE").length;
-  const totalCattle = livestock.filter((a) => a.type === "CATTLE" && a.status === "ACTIVE").length;
-  const totalGoats = livestock.filter((a) => a.type === "GOAT" && a.status === "ACTIVE").length;
-  const milkingCows = livestock.filter(
-    (a) => a.type === "CATTLE" && a.gender === "COW" && a.status === "ACTIVE"
-  ).length;
-  const totalValue = livestock
-    .filter((a) => a.status === "ACTIVE" && a.acquisitionCost)
-    .reduce((sum, a) => sum + (a.acquisitionCost || 0), 0);
+  const productionCell = (animal: Livestock) => {
+    const p = production.get(animal.id);
+    if (!p) return <span className="text-muted-foreground">—</span>;
+    return (
+      <span className="tabular inline-flex items-center gap-3 text-sm">
+        <span className="inline-flex items-center gap-1" title="Milk, last 7 days">
+          <Milk className="size-3.5 text-info" aria-hidden />
+          {formatNumber(p.milk7, 1)} L
+        </span>
+        <span className="inline-flex items-center gap-1" title="Calves recorded">
+          <Baby className="size-3.5 text-harvest" aria-hidden />
+          {p.calves} {p.calves === 1 ? "calf" : "calves"}
+        </span>
+      </span>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">Livestock Registry</h1>
-            <p className="text-muted-foreground mt-1">
-              Individual animal tracking and management
-            </p>
-          </div>
-          <Button className="gap-2" onClick={handleOpenCreateDialog}>
-            <Plus className="h-4 w-4" />
-            Add Animal
+    <Page>
+      <PageHeader
+        title="Livestock registry"
+        description="Individual cattle, goats and sheep: identity, production and health."
+        actions={
+          <Button onClick={openAdd}>
+            <Plus /> Add animal
           </Button>
+        }
+      />
+
+      <KpiGrid className="lg:grid-cols-5">
+        <KpiCard label="Active animals" value={formatNumber(stats.active)} icon={Rabbit} />
+        <KpiCard label="Cattle" value={formatNumber(stats.cattle)} icon={Beef} tone="harvest" hint="Cows, bulls, calves" />
+        <KpiCard label="Goats and sheep" value={formatNumber(stats.smallRuminants)} icon={Rabbit} tone="neutral" />
+        <KpiCard label="Milking cows" value={formatNumber(stats.milkingCows)} icon={Milk} tone="info" />
+        <KpiCard
+          label="Herd value"
+          value={formatCompactCurrency(stats.value)}
+          icon={Wallet}
+          hint="At acquisition cost"
+        />
+      </KpiGrid>
+
+      <Card className="gap-0 p-0">
+        <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              type="search"
+              placeholder="Search tag, name, breed, location"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+              aria-label="Search livestock"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 lg:flex">
+            <OptionSelect value={type} onChange={setType} options={TYPE_FILTER} aria-label="Filter by type" className="lg:w-36" />
+            <OptionSelect value={gender} onChange={setGender} options={GENDER_FILTER} aria-label="Filter by sex" className="lg:w-36" />
+            <OptionSelect value={status} onChange={setStatus} options={STATUS_FILTER} aria-label="Filter by status" className="lg:w-40" />
+          </div>
         </div>
 
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Total Animals
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold flex items-center gap-2">
-                <Rabbit className="h-5 w-5 text-primary" />
-                {totalAnimals}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">Active livestock</p>
-            </CardContent>
-          </Card>
+        <p className="px-4 pt-3 text-sm text-muted-foreground" aria-live="polite">
+          {filtered.length} of {livestock.length} animals
+        </p>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Cattle
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold flex items-center gap-2">
-                <Beef className="h-5 w-5 text-amber-600" />
-                {totalCattle}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">Cows, bulls, calves</p>
-            </CardContent>
-          </Card>
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={Rabbit}
+            title={livestock.length === 0 ? "No animals registered yet" : "No animals match these filters"}
+            description={
+              livestock.length === 0
+                ? "Add your first cow, goat or sheep to start tracking it."
+                : "Try a different search or clear the filters."
+            }
+            action={
+              livestock.length === 0 || !filtersActive ? (
+                <Button onClick={openAdd}>
+                  <Plus /> Add animal
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <>
+            {/* Phones: stacked cards */}
+            <ul className="space-y-3 p-4 md:hidden">
+              {filtered.map((animal) => (
+                <li key={animal.id} className="rounded-xl border bg-card p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link href={`/livestock/${animal.id}`} className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-foreground">{displayName(animal)}</p>
+                      <p className="truncate text-sm text-muted-foreground">
+                        {animal.tagNumber} · {animal.breed}
+                      </p>
+                    </Link>
+                    <Badge variant={STATUS_TONE[animal.status]}>{STATUS_LABELS[animal.status]}</Badge>
+                    {rowMenu(animal)}
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Type</dt>
+                      <dd>
+                        {TYPE_LABELS[animal.type]} · {GENDER_LABELS[animal.gender]}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Age / weight</dt>
+                      <dd className="tabular">
+                        {ageLabel(animal.dateOfBirth)} · {animal.currentWeight ? `${formatNumber(animal.currentWeight)} kg` : "—"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-xs text-muted-foreground">Location</dt>
+                      <dd className="truncate">{animal.location}</dd>
+                    </div>
+                    {production.has(animal.id) && <div className="col-span-2">{productionCell(animal)}</div>}
+                  </dl>
+                  <Button variant="outline" className="mt-3 w-full" render={<Link href={`/livestock/${animal.id}`} />} nativeButton={false}>
+                    View profile
+                  </Button>
+                </li>
+              ))}
+            </ul>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Goats & Sheep
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{totalGoats}</div>
-              <p className="text-xs text-muted-foreground mt-1">Small ruminants</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Milking Cows
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold flex items-center gap-2">
-                <Milk className="h-5 w-5 text-blue-600" />
-                {milkingCows}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">In production</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Total Value
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-green-700">
-                {formatCurrency(totalValue)}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">Acquisition cost</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Filters */}
-        <Card>
-          <CardContent className="p-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search by tag, name, breed..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-
-              <Select value={filterType} onValueChange={(v) => v !== null && setFilterType(v)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All Types" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Types</SelectItem>
-                  <SelectItem value="CATTLE">Cattle</SelectItem>
-                  <SelectItem value="GOAT">Goats</SelectItem>
-                  <SelectItem value="SHEEP">Sheep</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select value={filterGender} onValueChange={(v) => v !== null && setFilterGender(v)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All Genders" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Genders</SelectItem>
-                  <SelectItem value="COW">Cow</SelectItem>
-                  <SelectItem value="BULL">Bull</SelectItem>
-                  <SelectItem value="HEIFER">Heifer</SelectItem>
-                  <SelectItem value="CALF">Calf</SelectItem>
-                  <SelectItem value="STEER">Steer</SelectItem>
-                  <SelectItem value="BUCK">Buck</SelectItem>
-                  <SelectItem value="DOE">Doe</SelectItem>
-                  <SelectItem value="RAM">Ram</SelectItem>
-                  <SelectItem value="EWE">Ewe</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select value={filterStatus} onValueChange={(v) => v !== null && setFilterStatus(v)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Status</SelectItem>
-                  <SelectItem value="ACTIVE">Active</SelectItem>
-                  <SelectItem value="SOLD">Sold</SelectItem>
-                  <SelectItem value="DECEASED">Deceased</SelectItem>
-                  <SelectItem value="TRANSFERRED">Transferred</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Livestock Table */}
-        <Card>
-          <CardHeader>
-            <CardTitle>All Animals ({filteredLivestock.length})</CardTitle>
-            <CardDescription>
-              Complete registry of individual livestock
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
+            {/* md+: table */}
+            <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Tag Number</TableHead>
-                    <TableHead>Name</TableHead>
+                    <TableHead className="pl-4">Animal</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead>Breed</TableHead>
-                    <TableHead>Gender</TableHead>
                     <TableHead>Age</TableHead>
-                    <TableHead>Weight</TableHead>
-                    <TableHead>Acquisition</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Production</TableHead>
+                    <TableHead className="text-right">Weight</TableHead>
+                    <TableHead className="hidden xl:table-cell">Acquisition</TableHead>
+                    <TableHead className="hidden lg:table-cell">Location</TableHead>
+                    <TableHead>Production (7d)</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="w-12 pr-4">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredLivestock.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={12} className="text-center py-12 text-muted-foreground">
-                        No animals found
+                  {filtered.map((animal) => (
+                    <TableRow key={animal.id}>
+                      <TableCell className="pl-4">
+                        <Link href={`/livestock/${animal.id}`} className="font-medium text-foreground hover:underline">
+                          {displayName(animal)}
+                        </Link>
+                        <div className="text-xs text-muted-foreground">
+                          {animal.tagNumber} · {animal.breed}
+                        </div>
                       </TableCell>
+                      <TableCell>
+                        {TYPE_LABELS[animal.type]}
+                        <div className="text-xs text-muted-foreground">{GENDER_LABELS[animal.gender]}</div>
+                      </TableCell>
+                      <TableCell className="tabular">{ageLabel(animal.dateOfBirth)}</TableCell>
+                      <TableCell className="tabular text-right">
+                        {animal.currentWeight ? `${formatNumber(animal.currentWeight)} kg` : "—"}
+                      </TableCell>
+                      <TableCell className="hidden xl:table-cell">
+                        {ACQUISITION_LABELS[animal.acquisitionMethod]}
+                        <div className="text-xs text-muted-foreground">
+                          {formatDate(animal.acquisitionDate)}
+                          {animal.acquisitionCost ? ` · ${formatCurrency(animal.acquisitionCost)}` : ""}
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden max-w-[180px] truncate lg:table-cell">{animal.location}</TableCell>
+                      <TableCell>{productionCell(animal)}</TableCell>
+                      <TableCell>
+                        <Badge variant={STATUS_TONE[animal.status]}>{STATUS_LABELS[animal.status]}</Badge>
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">{rowMenu(animal)}</TableCell>
                     </TableRow>
-                  ) : (
-                    filteredLivestock.map((animal) => {
-                      const age = calculateAge(animal.dateOfBirth);
-                      const ageString =
-                        age.years > 0
-                          ? `${age.years}y ${age.months}m`
-                          : `${age.months}m ${age.days}d`;
-
-                      return (
-                        <TableRow key={animal.id} className="hover:bg-muted/50">
-                          <TableCell className="font-medium">{animal.tagNumber}</TableCell>
-                          <TableCell>{animal.name || "-"}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline">{animal.type}</Badge>
-                          </TableCell>
-                          <TableCell className="text-sm">{animal.breed}</TableCell>
-                          <TableCell>
-                            <Badge variant="secondary" className="text-xs">
-                              {animal.gender}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-sm">{ageString}</TableCell>
-                          <TableCell className="text-sm">
-                            {animal.currentWeight ? `${animal.currentWeight}kg` : "-"}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            <div>{animal.acquisitionMethod.replace(/_/g, " ")}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {format(animal.acquisitionDate, "MMM yyyy")}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-sm max-w-[150px] truncate">
-                            {animal.location}
-                          </TableCell>
-                          <TableCell>
-                            {animal.type === "CATTLE" && animal.gender === "COW" && (
-                              <div className="flex gap-2 text-xs">
-                                <div className="flex items-center gap-1">
-                                  <Milk className="h-3 w-3 text-blue-600" />
-                                  <span>{getTotalMilkProduction(animal.id, 7).toFixed(1)}L</span>
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <Baby className="h-3 w-3 text-pink-600" />
-                                  <span>{getTotalCalves(animal.id)}</span>
-                                </div>
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={animal.status === "ACTIVE" ? "default" : "secondary"}
-                              className={
-                                animal.status === "ACTIVE"
-                                  ? "bg-green-100 text-green-700 hover:bg-green-100"
-                                  : ""
-                              }
-                            >
-                              {animal.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Link href={`/livestock/${animal.id}`}>
-                              <Button size="sm" variant="ghost" className="gap-1">
-                                <Eye className="h-3 w-3" />
-                                View
-                              </Button>
-                            </Link>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
+                  ))}
                 </TableBody>
               </Table>
             </div>
-          </CardContent>
-        </Card>
+          </>
+        )}
+      </Card>
 
-        {/* Create Animal Dialog */}
-        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Plus className="h-5 w-5 text-primary" />
-                Add New Animal
-              </DialogTitle>
-              <DialogDescription>
-                Register a new animal in the livestock system
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-6">
-              {/* Animal Photo */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold">Animal Photo</h3>
-                <div className="flex justify-center">
-                  <ImageUpload
-                    value={newAnimal.image || undefined}
-                    onChange={(value) => setNewAnimal({ ...newAnimal, image: value })}
-                    variant="square"
-                    label="Upload Photo"
-                    description="Add a photo of the animal for easy identification"
-                    maxSizeMB={5}
-                  />
-                </div>
-              </div>
-
-              {/* Basic Information */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold">Basic Information</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="tagNumber">Tag Number *</Label>
-                    <Input
-                      id="tagNumber"
-                      value={newAnimal.tagNumber}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, tagNumber: e.target.value })}
-                      placeholder="e.g., COW-2026-001"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="name">Name (Optional)</Label>
-                    <Input
-                      id="name"
-                      value={newAnimal.name}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, name: e.target.value })}
-                      placeholder="e.g., Bella"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="type">Type *</Label>
-                    <Select
-                      value={newAnimal.type}
-                      onValueChange={(value) =>
-                        value && setNewAnimal({ ...newAnimal, type: value as "CATTLE" | "GOAT" | "SHEEP" })
-                      }
-                    >
-                      <SelectTrigger id="type">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="CATTLE">Cattle</SelectItem>
-                        <SelectItem value="GOAT">Goat</SelectItem>
-                        <SelectItem value="SHEEP">Sheep</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="breed">Breed *</Label>
-                    <Input
-                      id="breed"
-                      value={newAnimal.breed}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, breed: e.target.value })}
-                      placeholder="e.g., Friesian"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="gender">Gender *</Label>
-                    <Select
-                      value={newAnimal.gender}
-                      onValueChange={(value) =>
-                        value && setNewAnimal({ ...newAnimal, gender: value as Livestock["gender"] })
-                      }
-                    >
-                      <SelectTrigger id="gender">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {newAnimal.type === "CATTLE" && (
-                          <>
-                            <SelectItem value="COW">Cow</SelectItem>
-                            <SelectItem value="BULL">Bull</SelectItem>
-                            <SelectItem value="HEIFER">Heifer</SelectItem>
-                            <SelectItem value="STEER">Steer</SelectItem>
-                            <SelectItem value="CALF">Calf</SelectItem>
-                          </>
-                        )}
-                        {newAnimal.type === "GOAT" && (
-                          <>
-                            <SelectItem value="BUCK">Buck</SelectItem>
-                            <SelectItem value="DOE">Doe</SelectItem>
-                          </>
-                        )}
-                        {newAnimal.type === "SHEEP" && (
-                          <>
-                            <SelectItem value="RAM">Ram</SelectItem>
-                            <SelectItem value="EWE">Ewe</SelectItem>
-                          </>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="dateOfBirth">Date of Birth *</Label>
-                    <Input
-                      id="dateOfBirth"
-                      type="date"
-                      value={newAnimal.dateOfBirth}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, dateOfBirth: e.target.value })}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Acquisition Details */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold">Acquisition Details</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="acquisitionMethod">Acquisition Method *</Label>
-                    <Select
-                      value={newAnimal.acquisitionMethod}
-                      onValueChange={(value) =>
-                        value && setNewAnimal({ ...newAnimal, acquisitionMethod: value as Livestock["acquisitionMethod"] })
-                      }
-                    >
-                      <SelectTrigger id="acquisitionMethod">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="PURCHASED">Purchased</SelectItem>
-                        <SelectItem value="BORN_ON_FARM">Born on Farm</SelectItem>
-                        <SelectItem value="DONATED">Donated</SelectItem>
-                        <SelectItem value="INHERITED">Inherited</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="acquisitionDate">Acquisition Date *</Label>
-                    <Input
-                      id="acquisitionDate"
-                      type="date"
-                      value={newAnimal.acquisitionDate}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, acquisitionDate: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="acquisitionCost">Acquisition Cost (₦)</Label>
-                    <Input
-                      id="acquisitionCost"
-                      type="number"
-                      value={newAnimal.acquisitionCost}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, acquisitionCost: e.target.value })}
-                      placeholder="e.g., 450000"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="currentWeight">Current Weight (kg)</Label>
-                    <Input
-                      id="currentWeight"
-                      type="number"
-                      value={newAnimal.currentWeight}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, currentWeight: e.target.value })}
-                      placeholder="e.g., 520"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Location & Family */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold">Location & Family</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2 space-y-2">
-                    <Label htmlFor="location">Location *</Label>
-                    <Input
-                      id="location"
-                      value={newAnimal.location}
-                      onChange={(e) => setNewAnimal({ ...newAnimal, location: e.target.value })}
-                      placeholder="e.g., Pen A - Dairy Section"
-                    />
-                  </div>
-
-                  {newAnimal.acquisitionMethod === "BORN_ON_FARM" && (
-                    <>
-                      <div className="space-y-2">
-                        <Label htmlFor="motherId">Mother ID (Optional)</Label>
-                        <Select
-                          value={newAnimal.motherId}
-                          onValueChange={(value) => setNewAnimal({ ...newAnimal, motherId: value || "" })}
-                        >
-                          <SelectTrigger id="motherId">
-                            <SelectValue placeholder="Select mother" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="">None</SelectItem>
-                            {livestock
-                              .filter(a => a.type === newAnimal.type && ["COW", "DOE", "EWE"].includes(a.gender))
-                              .map(a => (
-                                <SelectItem key={a.id} value={a.id}>
-                                  {a.tagNumber} - {a.name || "Unnamed"}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="fatherId">Father ID (Optional)</Label>
-                        <Select
-                          value={newAnimal.fatherId}
-                          onValueChange={(value) => setNewAnimal({ ...newAnimal, fatherId: value || "" })}
-                        >
-                          <SelectTrigger id="fatherId">
-                            <SelectValue placeholder="Select father" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="">None</SelectItem>
-                            {livestock
-                              .filter(a => a.type === newAnimal.type && ["BULL", "BUCK", "RAM"].includes(a.gender))
-                              .map(a => (
-                                <SelectItem key={a.id} value={a.id}>
-                                  {a.tagNumber} - {a.name || "Unnamed"}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-between pt-4 border-t">
-                <p className="text-sm text-muted-foreground">
-                  * Required fields
-                </p>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleCreateAnimal}
-                    disabled={
-                      !newAnimal.tagNumber ||
-                      !newAnimal.breed ||
-                      !newAnimal.dateOfBirth ||
-                      !newAnimal.acquisitionDate ||
-                      !newAnimal.location
-                    }
-                  >
-                    Add Animal
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
+      <AnimalFormDialog open={formOpen} onOpenChange={setFormOpen} animal={editing} />
+    </Page>
   );
 }

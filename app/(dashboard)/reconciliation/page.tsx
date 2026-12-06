@@ -1,669 +1,414 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { isSameMonth, parseISO } from "date-fns";
+import { toast } from "sonner";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  ClipboardCheck,
-  Plus,
-  Calendar,
-  Filter,
-  TrendingUp,
-  TrendingDown,
   AlertCircle,
-  CheckCircle,
-  XCircle,
-  Package,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
+  PackageCheck,
+  Plus,
+  Trash2,
+  TrendingDown,
 } from "lucide-react";
-import { mockInventory, formatCurrency, formatDate } from "@/lib/mockData";
+import { newId, updateDB, useCollection, useDB } from "@/lib/store";
+import { formatDate, formatNumber } from "@/lib/format";
+import type { Reconciliation } from "@/lib/data/types";
+import { cn } from "@/lib/utils";
+import { EmptyState, KpiCard, KpiGrid, Page, PageHeader } from "@/components/shared/Page";
+import { useConfirm } from "@/components/shared/ConfirmDialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NetVarianceBadge, VarianceDisplay, signedCurrency } from "@/components/stores/StockBadges";
+import { StockCountForm, type CountSubmission } from "@/components/stores/StockCountForm";
+import { categoryLabel } from "@/components/stores/InventoryDialogs";
+import { syncValue } from "@/components/stores/stockMath";
 
-// Mock reconciliation data
-const mockReconciliations = [
-  {
-    id: "rec-1",
-    date: new Date("2026-05-14"),
-    category: "FEED",
-    itemsReconciled: 2,
-    totalDiscrepancy: -75000,
-    reconciledBy: "Farm Manager",
-    status: "APPROVED",
-    notes: "Found 3 bags of layer feed unaccounted for in storage area B",
-  },
-  {
-    id: "rec-2",
-    date: new Date("2026-05-10"),
-    category: "MEDICINE",
-    itemsReconciled: 3,
-    totalDiscrepancy: 45000,
-    reconciledBy: "Farm Manager",
-    status: "APPROVED",
-    notes: "Excess antibiotics discovered during stock check",
-  },
-  {
-    id: "rec-3",
-    date: new Date("2026-05-08"),
-    category: "ALL",
-    itemsReconciled: 5,
-    totalDiscrepancy: -112500,
-    reconciledBy: "Owner",
-    status: "PENDING",
-    notes: "Monthly full inventory reconciliation",
-  },
-  {
-    id: "rec-4",
-    date: new Date("2026-05-03"),
-    category: "SUPPLIES",
-    itemsReconciled: 1,
-    totalDiscrepancy: 22500,
-    reconciledBy: "Field Worker",
-    status: "REJECTED",
-    notes: "Egg crates count mismatch - needs re-verification",
-  },
-  {
-    id: "rec-5",
-    date: new Date("2026-04-28"),
-    category: "FEED",
-    itemsReconciled: 2,
-    totalDiscrepancy: -50000,
-    reconciledBy: "Farm Manager",
-    status: "APPROVED",
-    notes: "Feed stock adjustment after warehouse reorganization",
-  },
-];
+type StatusFilter = "ALL" | "PENDING_REVIEW" | "COMPLETED";
 
-// Stats calculation
-const calculateStats = () => {
-  const pendingItems = mockInventory.filter(
-    (item) => item.currentStock < item.reorderLevel
-  ).length;
-  const totalDiscrepancy = mockReconciliations
-    .filter((rec) => rec.status === "PENDING")
-    .reduce((sum, rec) => sum + Math.abs(rec.totalDiscrepancy), 0);
-  const lastReconciliation = mockReconciliations[0]?.date;
-  const thisMonth = mockReconciliations.filter(
-    (rec) => new Date(rec.date).getMonth() === new Date().getMonth()
-  ).length;
+function qty(n: number) {
+  return formatNumber(n, Number.isInteger(n) ? 0 : 2);
+}
 
-  return {
-    pendingItems,
-    totalDiscrepancy,
-    lastReconciliation,
-    thisMonth,
-  };
-};
+function summarise(rec: Reconciliation) {
+  const off = rec.lines.filter((l) => l.variance !== 0);
+  const shortage = rec.lines.filter((l) => l.variance < 0).reduce((s, l) => s + l.varianceValue, 0);
+  const net = rec.lines.reduce((s, l) => s + l.varianceValue, 0);
+  return { off, shortage, net };
+}
 
-type ReconciliationItem = {
-  itemId: string;
-  itemName: string;
-  category: string;
-  expectedStock: number;
-  actualStock: number;
-  unit: string;
-  unitCost: number;
-};
+function StatusBadge({ status }: { status: Reconciliation["status"] }) {
+  return status === "COMPLETED" ? (
+    <Badge variant="success">
+      <CheckCircle2 aria-hidden />
+      Applied
+    </Badge>
+  ) : (
+    <Badge variant="warning">
+      <AlertCircle aria-hidden />
+      Not applied
+    </Badge>
+  );
+}
+
+/** Apply a count's physical figures to inventory in one write and mark it completed. */
+function applyCount(recId: string) {
+  let applied = 0;
+  updateDB((db) => {
+    const rec = db.reconciliations.find((r) => r.id === recId);
+    if (!rec) return db;
+    const counts = new Map(rec.lines.map((l) => [l.itemId, l.physicalCount]));
+    const inventory = db.inventory.map((i) => {
+      const physical = counts.get(i.id);
+      if (physical === undefined) return i;
+      applied += 1;
+      return syncValue({ ...i, currentStock: physical });
+    });
+    return {
+      ...db,
+      inventory,
+      reconciliations: db.reconciliations.map((r) => (r.id === recId ? { ...r, status: "COMPLETED" as const } : r)),
+    };
+  });
+  return applied;
+}
 
 export default function ReconciliationPage() {
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [filterCategory, setFilterCategory] = useState("ALL");
-  const [filterStatus, setFilterStatus] = useState("ALL");
-  const [reconciliationDate, setReconciliationDate] = useState(
-    new Date().toISOString().split("T")[0]
+  const [reconciliations, setReconciliations] = useCollection("reconciliations");
+  const inventory = useDB((db) => db.inventory);
+  const session = useDB((db) => db.session);
+  const confirm = useConfirm();
+
+  const [counting, setCounting] = useState(false);
+  const [filter, setFilter] = useState<StatusFilter>("ALL");
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  const history = useMemo(
+    () =>
+      [...reconciliations].sort(
+        (a, b) => b.date.localeCompare(a.date) || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+    [reconciliations]
   );
-  const [selectedCategory, setSelectedCategory] = useState("ALL");
-  const [reconciliationItems, setReconciliationItems] = useState<
-    ReconciliationItem[]
-  >([]);
-  const [notes, setNotes] = useState("");
+  const visible = useMemo(() => history.filter((r) => filter === "ALL" || r.status === filter), [history, filter]);
 
-  const stats = calculateStats();
-
-  // Initialize reconciliation items based on selected category
-  const initializeReconciliationItems = (category: string) => {
-    const filteredInventory =
-      category === "ALL"
-        ? mockInventory
-        : mockInventory.filter((item) => item.category === category);
-
-    return filteredInventory.map((item) => ({
-      itemId: item.id,
-      itemName: item.item,
-      category: item.category,
-      expectedStock: item.currentStock,
-      actualStock: item.currentStock,
-      unit: item.unit,
-      unitCost: item.unitCost,
-    }));
-  };
-
-  const handleCategoryChange = (category: string | null) => {
-    if (!category) return;
-    setSelectedCategory(category);
-    setReconciliationItems(initializeReconciliationItems(category));
-  };
-
-  const handleActualStockChange = (itemId: string, value: string) => {
-    const numValue = parseInt(value) || 0;
-    setReconciliationItems((prev) =>
-      prev.map((item) =>
-        item.itemId === itemId ? { ...item, actualStock: numValue } : item
-      )
-    );
-  };
-
-  const calculateDiscrepancy = (item: ReconciliationItem) => {
-    return item.actualStock - item.expectedStock;
-  };
-
-  const calculateValueDifference = (item: ReconciliationItem) => {
-    const discrepancy = calculateDiscrepancy(item);
-    return discrepancy * item.unitCost;
-  };
-
-  const handleSubmit = () => {
-    // Here you would submit the reconciliation data
-    console.log({
-      date: reconciliationDate,
-      category: selectedCategory,
-      items: reconciliationItems,
-      notes,
-    });
-    setIsDialogOpen(false);
-    // Reset form
-    setReconciliationDate(new Date().toISOString().split("T")[0]);
-    setSelectedCategory("ALL");
-    setReconciliationItems([]);
-    setNotes("");
-  };
-
-  const filteredReconciliations = mockReconciliations.filter((rec) => {
-    const categoryMatch =
-      filterCategory === "ALL" || rec.category === filterCategory;
-    const statusMatch = filterStatus === "ALL" || rec.status === filterStatus;
-    return categoryMatch && statusMatch;
-  });
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "APPROVED":
-        return (
-          <Badge variant="default" className="bg-green-600">
-            <CheckCircle className="mr-1 h-3 w-3" />
-            Approved
-          </Badge>
-        );
-      case "PENDING":
-        return (
-          <Badge variant="secondary" className="bg-amber-100 text-amber-800">
-            <AlertCircle className="mr-1 h-3 w-3" />
-            Pending Review
-          </Badge>
-        );
-      case "REJECTED":
-        return (
-          <Badge variant="destructive">
-            <XCircle className="mr-1 h-3 w-3" />
-            Rejected
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  const getCategoryBadge = (category: string) => {
-    const colors: Record<string, string> = {
-      FEED: "bg-blue-100 text-blue-800",
-      MEDICINE: "bg-purple-100 text-purple-800",
-      EQUIPMENT: "bg-gray-100 text-gray-800",
-      SUPPLIES: "bg-orange-100 text-orange-800",
-      ALL: "bg-green-100 text-green-800",
+  const stats = useMemo(() => {
+    const last = history[0];
+    const now = new Date();
+    const thisMonth = history.filter((r) => isSameMonth(parseISO(r.date), now));
+    return {
+      last,
+      lastNet: last ? summarise(last).net : 0,
+      monthShortage: thisMonth.reduce((s, r) => s + summarise(r).shortage, 0),
+      monthCount: thisMonth.length,
+      pending: history.filter((r) => r.status === "PENDING_REVIEW").length,
     };
+  }, [history]);
 
-    return (
-      <Badge variant="outline" className={colors[category] || ""}>
-        {category}
-      </Badge>
+  /** Items whose stock moved since the count, so applying would overwrite newer usage/deliveries. */
+  const driftFor = (rec: Reconciliation) =>
+    rec.lines.filter((l) => {
+      const now = inventory.find((i) => i.id === l.itemId);
+      return now && now.currentStock !== l.systemStock;
+    });
+
+  const offerApply = async (rec: Reconciliation) => {
+    const { off, net } = summarise(rec);
+    const drift = driftFor(rec);
+    const ok = await confirm({
+      title: "Apply physical counts to inventory?",
+      description: (
+        <>
+          {off.length} {off.length === 1 ? "item" : "items"} will be set to the counted figure (net{" "}
+          <strong>{signedCurrency(net)}</strong>).
+          {drift.length > 0 &&
+            ` ${drift.length} ${drift.length === 1 ? "item has" : "items have"} changed since this count; ${drift.length === 1 ? "it" : "they"} will be overwritten.`}
+        </>
+      ),
+      confirmLabel: "Apply to inventory",
+      cancelLabel: "Not now",
+    });
+    if (!ok) return false;
+    const n = applyCount(rec.id);
+    toast.success(`Inventory updated from count of ${formatDate(rec.date)}`, {
+      description: `${n} ${n === 1 ? "item" : "items"} set to the physical count.`,
+    });
+    return true;
+  };
+
+  const complete = async (count: CountSubmission) => {
+    const hasVariance = count.lines.some((l) => l.variance !== 0);
+    const rec: Reconciliation = {
+      id: newId("rec"),
+      date: count.date,
+      performedBy: session?.name ?? "Unknown",
+      lines: count.lines,
+      notes: count.notes,
+      status: hasVariance ? "PENDING_REVIEW" : "COMPLETED",
+      createdAt: new Date(),
+    };
+    setReconciliations((prev) => [rec, ...prev]);
+    setCounting(false);
+    setExpanded(rec.id);
+    const { off, net } = summarise(rec);
+    if (!hasVariance) {
+      toast.success("Count saved — every item matches the system");
+      return;
+    }
+    toast[net < 0 ? "warning" : "success"](
+      `Count saved: ${off.length} ${off.length === 1 ? "item" : "items"} off, net ${signedCurrency(net)}`
     );
+    const applied = await offerApply(rec);
+    if (!applied) toast.info("Count kept as not applied. Apply it from the history when ready.");
+  };
+
+  const remove = async (rec: Reconciliation) => {
+    const ok = await confirm({
+      title: `Delete the count of ${formatDate(rec.date)}?`,
+      description:
+        rec.status === "COMPLETED"
+          ? "The record is removed. Stock levels already applied to inventory are not changed."
+          : "The record and its counts are removed. Inventory is not changed.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    setReconciliations((prev) => prev.filter((r) => r.id !== rec.id));
+    toast.success("Stock count deleted");
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-8 max-w-[1600px] mx-auto">
-        {/* Header Section */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-4xl font-bold tracking-tight">
-              Stock Reconciliation
-            </h1>
-            <p className="text-muted-foreground text-base">
-              Track and reconcile inventory discrepancies
-            </p>
+    <Page>
+      <PageHeader
+        title="Stock count"
+        description="Compare physical stock with the system and catch shortages early."
+        meta={
+          stats.pending > 0 ? (
+            <Badge variant="warning">
+              <AlertCircle aria-hidden />
+              {stats.pending} not applied
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          !counting && (
+            <Button onClick={() => setCounting(true)} disabled={inventory.length === 0}>
+              <Plus aria-hidden />
+              New stock count
+            </Button>
+          )
+        }
+      />
+
+      <KpiGrid>
+        <KpiCard
+          label="Last count"
+          value={stats.last ? formatDate(stats.last.date) : "Never"}
+          icon={Calendar}
+          tone="info"
+          hint={stats.last ? `by ${stats.last.performedBy}` : "Start your first count"}
+        />
+        <KpiCard
+          label="Last count variance"
+          value={stats.last ? signedCurrency(stats.lastNet) : "—"}
+          icon={TrendingDown}
+          tone={stats.lastNet < 0 ? "danger" : stats.lastNet > 0 ? "primary" : "neutral"}
+          hint={stats.lastNet < 0 ? "net shortage" : stats.lastNet > 0 ? "net surplus" : "balanced"}
+        />
+        <KpiCard
+          label="Shortages this month"
+          value={signedCurrency(stats.monthShortage)}
+          icon={AlertCircle}
+          tone={stats.monthShortage < 0 ? "danger" : "neutral"}
+          hint="value of missing stock"
+        />
+        <KpiCard
+          label="Counts this month"
+          value={stats.monthCount}
+          icon={ClipboardCheck}
+          hint={stats.pending ? `${stats.pending} not applied` : "all applied"}
+          tone={stats.pending ? "warning" : "primary"}
+        />
+      </KpiGrid>
+
+      {counting && (
+        <StockCountForm inventory={inventory} onCancel={() => setCounting(false)} onSubmit={complete} />
+      )}
+
+      <Card>
+        <CardHeader className="gap-4">
+          <div>
+            <CardTitle>Count history</CardTitle>
+            <CardDescription>Open a count to see each item&apos;s variance.</CardDescription>
           </div>
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger
-              render={
-                <Button
-                  className="bg-primary hover:bg-primary/90"
-                />
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter counts">
+            {(
+              [
+                ["ALL", "All"],
+                ["PENDING_REVIEW", "Not applied"],
+                ["COMPLETED", "Applied"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+                className={cn(
+                  "inline-flex h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:h-9",
+                  filter === value
+                    ? "border-primary bg-secondary text-primary"
+                    : "border-border bg-card text-foreground hover:bg-muted"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {history.length === 0 ? (
+            <EmptyState
+              icon={ClipboardCheck}
+              title="No stock counts yet"
+              description="Count feed, medicine and supplies regularly so shortages show up the same week."
+              action={
+                !counting && (
+                  <Button onClick={() => setCounting(true)} disabled={inventory.length === 0}>
+                    <Plus aria-hidden />
+                    New stock count
+                  </Button>
+                )
               }
-              onClick={() => {
-                setReconciliationItems(
-                  initializeReconciliationItems("ALL")
-                );
-              }}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              New Reconciliation
-            </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>New Stock Reconciliation</DialogTitle>
-                <DialogDescription>
-                  Compare expected stock levels with actual physical counts
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-6 py-4">
-                {/* Date and Category Selection */}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="reconciliation-date">
-                      <Calendar className="inline h-3 w-3 mr-1" />
-                      Reconciliation Date
-                    </Label>
-                    <Input
-                      id="reconciliation-date"
-                      type="date"
-                      value={reconciliationDate}
-                      onChange={(e) => setReconciliationDate(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>
-                      <Filter className="inline h-3 w-3 mr-1" />
-                      Category Filter
-                    </Label>
-                    <Select
-                      value={selectedCategory}
-                      onValueChange={handleCategoryChange}
+            />
+          ) : visible.length === 0 ? (
+            <EmptyState
+              icon={ClipboardCheck}
+              title="No counts match"
+              action={
+                <Button variant="outline" onClick={() => setFilter("ALL")}>
+                  Show all
+                </Button>
+              }
+            />
+          ) : (
+            <ul className="space-y-3">
+              {visible.map((rec) => {
+                const { off, net } = summarise(rec);
+                const open = expanded === rec.id;
+                const lines = [...rec.lines].sort((a, b) => a.varianceValue - b.varianceValue);
+                return (
+                  <li key={rec.id} className="rounded-xl border bg-card">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setExpanded(open ? null : rec.id)}
+                      className="flex w-full flex-col gap-3 rounded-xl p-4 text-left transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Select category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="ALL">All Categories</SelectItem>
-                          <SelectItem value="FEED">Feed</SelectItem>
-                          <SelectItem value="MEDICINE">Medicine</SelectItem>
-                          <SelectItem value="EQUIPMENT">Equipment</SelectItem>
-                          <SelectItem value="SUPPLIES">Supplies</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground">{formatDate(rec.date)}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {rec.lines.length} items counted · {off.length} off · by {rec.performedBy}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <NetVarianceBadge value={net} />
+                        <StatusBadge status={rec.status} />
+                        <ChevronDown
+                          className={cn("ml-auto size-5 text-muted-foreground transition-transform", open && "rotate-180")}
+                          aria-hidden
+                        />
+                      </div>
+                    </button>
 
-                {/* Reconciliation Table */}
-                <div className="border rounded-lg">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Item Name</TableHead>
-                        <TableHead className="text-center">Expected</TableHead>
-                        <TableHead className="text-center">Actual</TableHead>
-                        <TableHead className="text-center">
-                          Discrepancy
-                        </TableHead>
-                        <TableHead className="text-right">
-                          Value Difference
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {reconciliationItems.length === 0 ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={5}
-                            className="text-center text-muted-foreground py-8"
-                          >
-                            <Package className="h-12 w-12 mx-auto mb-2 opacity-20" />
-                            No items to reconcile
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        reconciliationItems.map((item) => {
-                          const discrepancy = calculateDiscrepancy(item);
-                          const valueDiff = calculateValueDifference(item);
-                          return (
-                            <TableRow key={item.itemId}>
-                              <TableCell className="font-medium">
-                                <div>
-                                  <div>{item.itemName}</div>
-                                  <div className="text-xs text-muted-foreground">
-                                    {item.category}
-                                  </div>
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-center">
-                                {item.expectedStock} {item.unit}
-                              </TableCell>
-                              <TableCell className="text-center">
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  value={item.actualStock}
-                                  onChange={(e) =>
-                                    handleActualStockChange(
-                                      item.itemId,
-                                      e.target.value
-                                    )
-                                  }
-                                  className="w-24 mx-auto text-center"
-                                />
-                              </TableCell>
-                              <TableCell className="text-center">
-                                <div
-                                  className={`flex items-center justify-center gap-1 ${
-                                    discrepancy > 0
-                                      ? "text-green-600"
-                                      : discrepancy < 0
-                                        ? "text-red-600"
-                                        : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {discrepancy > 0 ? (
-                                    <TrendingUp className="h-3 w-3" />
-                                  ) : discrepancy < 0 ? (
-                                    <TrendingDown className="h-3 w-3" />
-                                  ) : null}
-                                  <span className="font-medium">
-                                    {discrepancy > 0 ? "+" : ""}
-                                    {discrepancy} {item.unit}
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <span
-                                  className={
-                                    valueDiff > 0
-                                      ? "text-green-600"
-                                      : valueDiff < 0
-                                        ? "text-red-600"
-                                        : "text-muted-foreground"
-                                  }
-                                >
-                                  {valueDiff > 0 ? "+" : ""}
-                                  {formatCurrency(valueDiff)}
-                                </span>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
+                    {open && (
+                      <div className="space-y-4 border-t p-4">
+                        {rec.notes && <p className="text-sm text-muted-foreground">{rec.notes}</p>}
+                        {off.length === 0 && (
+                          <p className="flex items-center gap-2 rounded-lg bg-success-soft p-3 text-sm text-success">
+                            <CheckCircle2 className="size-4" aria-hidden />
+                            Every item matched the system.
+                          </p>
+                        )}
 
-                {/* Notes Field */}
-                <div className="space-y-2">
-                  <Label htmlFor="notes">
-                    Notes
-                    <span className="text-xs text-muted-foreground ml-2">
-                      (Explain any discrepancies found)
-                    </span>
-                  </Label>
-                  <Textarea
-                    id="notes"
-                    placeholder="Describe the reasons for discrepancies, where items were found, or any issues encountered..."
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="min-h-24"
-                  />
-                </div>
-              </div>
+                        <ul className="divide-y rounded-lg border md:hidden">
+                          {lines.map((l) => (
+                            <li
+                              key={l.itemId}
+                              className={cn("flex items-start justify-between gap-3 p-3", l.variance < 0 && "bg-danger-soft/60")}
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-foreground">{l.itemName}</p>
+                                <p className="tabular text-xs text-muted-foreground">
+                                  System {qty(l.systemStock)} · counted {qty(l.physicalCount)} {l.unit}
+                                </p>
+                                {l.notes && <p className="mt-1 text-xs text-muted-foreground">{l.notes}</p>}
+                              </div>
+                              <VarianceDisplay units={l.variance} unit={l.unit} value={l.varianceValue} />
+                            </li>
+                          ))}
+                        </ul>
 
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={handleSubmit} className="bg-primary">
-                  <ClipboardCheck className="mr-2 h-4 w-4" />
-                  Submit Reconciliation
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </div>
+                        <div className="hidden md:block">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Item</TableHead>
+                                <TableHead className="text-right">System</TableHead>
+                                <TableHead className="text-right">Counted</TableHead>
+                                <TableHead className="text-right">Variance</TableHead>
+                                <TableHead>Reason</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {lines.map((l) => (
+                                <TableRow key={l.itemId} className={cn(l.variance < 0 && "bg-danger-soft/60")}>
+                                  <TableCell>
+                                    <p className="font-medium text-foreground">{l.itemName}</p>
+                                    <p className="text-xs text-muted-foreground">{categoryLabel(l.category)}</p>
+                                  </TableCell>
+                                  <TableCell className="tabular text-right">
+                                    {qty(l.systemStock)} {l.unit}
+                                  </TableCell>
+                                  <TableCell className="tabular text-right">
+                                    {qty(l.physicalCount)} {l.unit}
+                                  </TableCell>
+                                  <TableCell className="text-right">
+                                    <VarianceDisplay units={l.variance} unit={l.unit} value={l.varianceValue} />
+                                  </TableCell>
+                                  <TableCell className="max-w-xs text-sm text-muted-foreground">{l.notes || "—"}</TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
 
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Items Needing Reconciliation
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-amber-100 flex items-center justify-center">
-                  <AlertCircle className="h-4 w-4 text-amber-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">{stats.pendingItems}</div>
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-muted-foreground">
-                  Below reorder level
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Total Discrepancy Value
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-red-100 flex items-center justify-center">
-                  <TrendingDown className="h-4 w-4 text-red-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(stats.totalDiscrepancy)}
-              </div>
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-muted-foreground">Pending review</span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Last Reconciliation
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center">
-                  <Calendar className="h-4 w-4 text-blue-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {stats.lastReconciliation
-                  ? formatDate(stats.lastReconciliation)
-                  : "Never"}
-              </div>
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-muted-foreground">Most recent check</span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Reconciled This Month
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center">
-                  <CheckCircle className="h-4 w-4 text-green-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">{stats.thisMonth}</div>
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-muted-foreground">Completed checks</span>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Reconciliation History */}
-        <Card className="border">
-          <CardHeader className="pb-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <CardTitle className="text-lg">Reconciliation History</CardTitle>
-                <CardDescription className="text-sm">
-                  View and manage past stock reconciliations
-                </CardDescription>
-              </div>
-              <div className="flex gap-2">
-                <Select value={filterCategory} onValueChange={(v) => v !== null && setFilterCategory(v)}>
-                  <SelectTrigger className="w-[140px]">
-                    <SelectValue placeholder="Category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="ALL">All Categories</SelectItem>
-                      <SelectItem value="FEED">Feed</SelectItem>
-                      <SelectItem value="MEDICINE">Medicine</SelectItem>
-                      <SelectItem value="EQUIPMENT">Equipment</SelectItem>
-                      <SelectItem value="SUPPLIES">Supplies</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <Select value={filterStatus} onValueChange={(v) => v !== null && setFilterStatus(v)}>
-                  <SelectTrigger className="w-[140px]">
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="ALL">All Status</SelectItem>
-                      <SelectItem value="APPROVED">Approved</SelectItem>
-                      <SelectItem value="PENDING">Pending</SelectItem>
-                      <SelectItem value="REJECTED">Rejected</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="border rounded-lg overflow-hidden">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead className="text-center">Items</TableHead>
-                    <TableHead className="text-right">Discrepancy</TableHead>
-                    <TableHead>Reconciled By</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="hidden lg:table-cell">Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredReconciliations.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={7}
-                        className="text-center text-muted-foreground py-8"
-                      >
-                        <ClipboardCheck className="h-12 w-12 mx-auto mb-2 opacity-20" />
-                        No reconciliations found
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    filteredReconciliations.map((rec) => (
-                      <TableRow key={rec.id}>
-                        <TableCell className="font-medium">
-                          {formatDate(rec.date)}
-                        </TableCell>
-                        <TableCell>{getCategoryBadge(rec.category)}</TableCell>
-                        <TableCell className="text-center">
-                          {rec.itemsReconciled}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <span
-                            className={
-                              rec.totalDiscrepancy > 0
-                                ? "text-green-600"
-                                : rec.totalDiscrepancy < 0
-                                  ? "text-red-600"
-                                  : "text-muted-foreground"
-                            }
-                          >
-                            {rec.totalDiscrepancy > 0 ? "+" : ""}
-                            {formatCurrency(rec.totalDiscrepancy)}
-                          </span>
-                        </TableCell>
-                        <TableCell>{rec.reconciledBy}</TableCell>
-                        <TableCell>{getStatusBadge(rec.status)}</TableCell>
-                        <TableCell className="hidden lg:table-cell max-w-xs truncate text-muted-foreground text-sm">
-                          {rec.notes}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                          <Button variant="outline" onClick={() => remove(rec)}>
+                            <Trash2 aria-hidden />
+                            Delete
+                          </Button>
+                          {rec.status === "PENDING_REVIEW" && (
+                            <Button onClick={() => offerApply(rec)}>
+                              <PackageCheck aria-hidden />
+                              Apply to inventory
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </Page>
   );
 }

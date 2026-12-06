@@ -1,423 +1,394 @@
 "use client";
 
-import { useState } from "react";
-import { mockProcurement, formatCurrency, formatDate } from "@/lib/mockData";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  Ban,
+  CheckCircle2,
+  Clock,
+  MoreVertical,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  Wallet,
+  CircleDollarSign,
+} from "lucide-react";
+import { useCollection, useDB } from "@/lib/store";
+import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
+import type { ProcurementItem } from "@/lib/data/types";
+import { cn } from "@/lib/utils";
+import { EmptyState, KpiCard, KpiGrid, Page, PageHeader } from "@/components/shared/Page";
+import { useConfirm } from "@/components/shared/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  Package,
-  Plus,
-  ShoppingBag,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  Truck,
-  CheckCheck,
-} from "lucide-react";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { categoryLabel } from "@/components/stores/InventoryDialogs";
+import { OrderDialog, ReceiveDialog } from "@/components/stores/ProcurementDialogs";
 
-interface ProcurementItem {
-  id: string;
-  date: Date;
-  category: string;
-  item: string;
-  supplier: string;
-  quantity: number;
-  unitPrice: number;
-  totalAmount: number;
-  status: "PENDING" | "DELIVERED";
-  paymentStatus: "PENDING" | "PAID";
+type Filter = "ALL" | "PENDING" | "DELIVERED" | "UNPAID";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "ALL", label: "All" },
+  { value: "PENDING", label: "Awaiting delivery" },
+  { value: "DELIVERED", label: "Delivered" },
+  { value: "UNPAID", label: "Unpaid" },
+];
+
+function DeliveryBadge({ status }: { status: ProcurementItem["status"] }) {
+  if (status === "DELIVERED")
+    return (
+      <Badge variant="success">
+        <CheckCircle2 aria-hidden />
+        Delivered
+      </Badge>
+    );
+  if (status === "CANCELLED")
+    return (
+      <Badge variant="neutral">
+        <Ban aria-hidden />
+        Cancelled
+      </Badge>
+    );
+  return (
+    <Badge variant="warning">
+      <Clock aria-hidden />
+      Awaiting
+    </Badge>
+  );
+}
+
+function PaymentBadge({ status }: { status: ProcurementItem["paymentStatus"] }) {
+  return status === "PAID" ? (
+    <Badge variant="info">
+      <CheckCircle2 aria-hidden />
+      Paid
+    </Badge>
+  ) : (
+    <Badge variant="danger">
+      <CircleDollarSign aria-hidden />
+      Unpaid
+    </Badge>
+  );
+}
+
+function sumOf(items: ProcurementItem[]) {
+  return items.reduce((s, p) => s + p.totalAmount, 0);
 }
 
 export default function ProcurementPage() {
-  const [procurement, setProcurement] = useState<ProcurementItem[]>(mockProcurement);
-  const [receivingItem, setReceivingItem] = useState<ProcurementItem | null>(null);
-  const [receivedQuantity, setReceivedQuantity] = useState(0);
-  const [receivingNotes, setReceivingNotes] = useState("");
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [procurement, setProcurement] = useCollection("procurement");
+  const inventory = useDB((db) => db.inventory);
+  const confirm = useConfirm();
 
-  const handleReceiveDelivery = (item: ProcurementItem) => {
-    setReceivingItem(item);
-    setReceivedQuantity(item.quantity);
-    setReceivingNotes("");
-    setDialogOpen(true);
+  const [filter, setFilter] = useState<Filter>("ALL");
+  const [search, setSearch] = useState("");
+  const [receiving, setReceiving] = useState<ProcurementItem | null>(null);
+  const [ordering, setOrdering] = useState(false);
+
+  const groups = useMemo(() => {
+    const active = procurement.filter((p) => p.status !== "CANCELLED");
+    return {
+      active,
+      delivered: active.filter((p) => p.status === "DELIVERED"),
+      pending: active.filter((p) => p.status === "PENDING"),
+      unpaid: active.filter((p) => p.paymentStatus === "PENDING"),
+    };
+  }, [procurement]);
+
+  const counts: Record<Filter, number> = {
+    ALL: procurement.length,
+    PENDING: groups.pending.length,
+    DELIVERED: groups.delivered.length,
+    UNPAID: groups.unpaid.length,
   };
 
-  const confirmReceive = () => {
-    if (!receivingItem) return;
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return procurement
+      .filter((p) => {
+        if (filter === "PENDING") return p.status === "PENDING";
+        if (filter === "DELIVERED") return p.status === "DELIVERED";
+        if (filter === "UNPAID") return p.status !== "CANCELLED" && p.paymentStatus === "PENDING";
+        return true;
+      })
+      .filter((p) => !q || p.item.toLowerCase().includes(q) || p.supplier.toLowerCase().includes(q))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [procurement, filter, search]);
 
-    // Update procurement status
-    setProcurement(
-      procurement.map((item) =>
-        item.id === receivingItem.id ? { ...item, status: "DELIVERED" as const } : item
-      )
+  const togglePayment = (order: ProcurementItem) => {
+    const paymentStatus = order.paymentStatus === "PAID" ? "PENDING" : "PAID";
+    setProcurement((prev) => prev.map((p) => (p.id === order.id ? { ...p, paymentStatus } : p)));
+    toast.success(
+      paymentStatus === "PAID"
+        ? `${order.item} marked paid (${formatCurrency(order.totalAmount)})`
+        : `${order.item} marked unpaid`
     );
-
-    console.log("Received delivery:", {
-      itemId: receivingItem.id,
-      item: receivingItem.item,
-      orderedQuantity: receivingItem.quantity,
-      receivedQuantity,
-      notes: receivingNotes,
-      addedToInventory: true,
-    });
-
-    setDialogOpen(false);
-    setReceivingItem(null);
   };
-  // Calculate summary stats
-  const totalSpend = procurement.reduce(
-    (sum, proc) => sum + proc.totalAmount,
-    0
+
+  const cancelOrder = async (order: ProcurementItem) => {
+    const ok = await confirm({
+      title: "Cancel this order?",
+      description: `${formatNumber(order.quantity)} × ${order.item} from ${order.supplier} will be marked cancelled. No stock is added.`,
+      confirmLabel: "Cancel order",
+      cancelLabel: "Keep order",
+      destructive: true,
+    });
+    if (!ok) return;
+    setProcurement((prev) => prev.map((p) => (p.id === order.id ? { ...p, status: "CANCELLED" } : p)));
+    toast.success(`Order for ${order.item} cancelled`);
+  };
+
+  const remove = async (order: ProcurementItem) => {
+    const ok = await confirm({
+      title: "Delete this order?",
+      description:
+        order.status === "DELIVERED"
+          ? `The record of ${order.item} is removed. Stock already received stays in inventory.`
+          : `The record of ${order.item} from ${order.supplier} is removed.`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    setProcurement((prev) => prev.filter((p) => p.id !== order.id));
+    toast.success("Order deleted");
+  };
+
+  const actions = (order: ProcurementItem, stretch = false) => (
+    <div className={cn("flex items-center justify-end gap-2", stretch && "[&>button:not([aria-label])]:flex-1")}>
+      {order.status === "PENDING" && (
+        <Button onClick={() => setReceiving(order)}>
+          <Truck aria-hidden />
+          Receive
+        </Button>
+      )}
+      {order.status !== "CANCELLED" && (
+        <Button variant="outline" onClick={() => togglePayment(order)}>
+          <Wallet aria-hidden />
+          {order.paymentStatus === "PAID" ? "Mark unpaid" : "Mark paid"}
+        </Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`More actions for ${order.item}`} />}>
+          <MoreVertical aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {order.status === "PENDING" && (
+            <>
+              <DropdownMenuItem onClick={() => cancelOrder(order)}>
+                <Ban aria-hidden />
+                Cancel order
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem variant="destructive" onClick={() => remove(order)}>
+            <Trash2 aria-hidden />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
-  const delivered = procurement.filter((p) => p.status === "DELIVERED");
-  const pending = procurement.filter((p) => p.status === "PENDING");
-  const unpaid = procurement.filter((p) => p.paymentStatus === "PENDING");
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <h1 className="text-4xl font-bold tracking-tight">
-              Procurement Management
-            </h1>
-            <p className="text-muted-foreground text-base">
-              Track purchases of feed, medicine, equipment, and supplies
-            </p>
-          </div>
-          <Button className="gap-2">
-            <Plus className="h-4 w-4" />
-            New Purchase Order
+    <Page>
+      <PageHeader
+        title="Procurement"
+        description="Purchases of feed, medicine, chicks and supplies. Receiving an order adds it to inventory."
+        actions={
+          <Button onClick={() => setOrdering(true)}>
+            <Plus aria-hidden />
+            New order
           </Button>
-        </div>
+        }
+      />
 
-        {/* Summary Cards */}
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Total Procurement
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center">
-                  <ShoppingBag className="h-4 w-4 text-purple-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(totalSpend)}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {mockProcurement.length} purchase orders
-              </p>
-            </CardContent>
-          </Card>
+      <KpiGrid>
+        <KpiCard
+          label="Total spend"
+          value={formatCurrency(sumOf(groups.active))}
+          icon={ShoppingBag}
+          hint={`${groups.active.length} orders`}
+        />
+        <KpiCard
+          label="Delivered"
+          value={formatCurrency(sumOf(groups.delivered))}
+          icon={CheckCircle2}
+          tone="primary"
+          hint={`${groups.delivered.length} received`}
+        />
+        <KpiCard
+          label="Awaiting delivery"
+          value={formatCurrency(sumOf(groups.pending))}
+          icon={Truck}
+          tone={groups.pending.length ? "warning" : "neutral"}
+          hint={`${groups.pending.length} orders`}
+        />
+        <KpiCard
+          label="Unpaid"
+          value={formatCurrency(sumOf(groups.unpaid))}
+          icon={CircleDollarSign}
+          tone={groups.unpaid.length ? "danger" : "neutral"}
+          hint={`${groups.unpaid.length} invoices due`}
+        />
+      </KpiGrid>
 
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Delivered
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center">
-                  <CheckCircle2 className="h-4 w-4 text-green-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(
-                  delivered.reduce((sum, p) => sum + p.totalAmount, 0)
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {delivered.length} orders received
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Pending Delivery
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-amber-100 flex items-center justify-center">
-                  <Clock className="h-4 w-4 text-amber-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(
-                  pending.reduce((sum, p) => sum + p.totalAmount, 0)
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {pending.length} orders pending
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Unpaid Invoices
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-red-100 flex items-center justify-center">
-                  <AlertCircle className="h-4 w-4 text-red-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(
-                  unpaid.reduce((sum, p) => sum + p.totalAmount, 0)
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {unpaid.length} invoices due
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Procurement Table */}
-        <Card className="border">
-          <CardHeader>
-            <CardTitle className="text-lg">Purchase Orders</CardTitle>
-            <CardDescription className="text-sm">
-              All procurement transactions
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Supplier</TableHead>
-                    <TableHead className="text-right">Quantity</TableHead>
-                    <TableHead className="text-right">Unit Price</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead>Delivery</TableHead>
-                    <TableHead>Payment</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {procurement.map((proc) => (
-                    <TableRow
-                      key={proc.id}
-                      className="hover:bg-muted/50"
-                    >
-                      <TableCell className="font-medium">
-                        {formatDate(proc.date)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{proc.category}</Badge>
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {proc.item}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {proc.supplier}
-                      </TableCell>
-                      <TableCell className="text-right font-medium">
-                        {proc.quantity.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {formatCurrency(proc.unitPrice)}
-                      </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {formatCurrency(proc.totalAmount)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            proc.status === "DELIVERED" ? "default" : "secondary"
-                          }
-                          className={
-                            proc.status === "DELIVERED"
-                              ? "bg-green-100 text-green-700 hover:bg-green-100"
-                              : "bg-amber-100 text-amber-700 hover:bg-amber-100"
-                          }
-                        >
-                          {proc.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            proc.paymentStatus === "PAID"
-                              ? "default"
-                              : "secondary"
-                          }
-                          className={
-                            proc.paymentStatus === "PAID"
-                              ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
-                              : "bg-red-100 text-red-700 hover:bg-red-100"
-                          }
-                        >
-                          {proc.paymentStatus}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {proc.status === "PENDING" ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleReceiveDelivery(proc)}
-                            className="gap-1"
-                          >
-                            <Truck className="h-3 w-3" />
-                            Receive
-                          </Button>
-                        ) : (
-                          <Badge variant="outline" className="gap-1 bg-green-50 text-green-700 border-green-200">
-                            <CheckCheck className="h-3 w-3" />
-                            Received
-                          </Badge>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+      <Card>
+        <CardHeader className="gap-4">
+          <div>
+            <CardTitle>Purchase orders</CardTitle>
+            <CardDescription>Newest first.</CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 basis-56">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search item or supplier"
+                aria-label="Search orders"
+                className="pl-9"
+              />
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Receive Delivery Dialog */}
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Truck className="h-5 w-5 text-green-600" />
-                Receive Delivery
-              </DialogTitle>
-              <DialogDescription>
-                Confirm receipt of items and add them to inventory
-              </DialogDescription>
-            </DialogHeader>
-
-            {receivingItem && (
-              <div className="space-y-6">
-                {/* Order Details */}
-                <div className="grid grid-cols-2 gap-4 p-4 bg-muted/50 rounded-lg">
-                  <div>
-                    <div className="text-sm text-muted-foreground">Item</div>
-                    <div className="font-medium">{receivingItem.item}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Category</div>
-                    <div className="font-medium">{receivingItem.category}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Supplier</div>
-                    <div className="font-medium">{receivingItem.supplier}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Order Date</div>
-                    <div className="font-medium">{formatDate(receivingItem.date)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Ordered Quantity</div>
-                    <div className="font-medium text-lg">{receivingItem.quantity.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Total Amount</div>
-                    <div className="font-medium text-lg">{formatCurrency(receivingItem.totalAmount)}</div>
-                  </div>
-                </div>
-
-                {/* Received Quantity */}
-                <div className="space-y-2">
-                  <Label htmlFor="received-quantity">Received Quantity</Label>
-                  <Input
-                    id="received-quantity"
-                    type="number"
-                    min="0"
-                    max={receivingItem.quantity}
-                    value={receivedQuantity || ""}
-                    onChange={(e) => setReceivedQuantity(parseFloat(e.target.value) || 0)}
-                    placeholder="Enter quantity received"
-                  />
-                  {receivedQuantity < receivingItem.quantity && (
-                    <p className="text-sm text-amber-600 flex items-center gap-1">
-                      <AlertCircle className="h-3 w-3" />
-                      Partial delivery: {receivingItem.quantity - receivedQuantity} units short
-                    </p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter orders">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  aria-pressed={filter === f.value}
+                  onClick={() => setFilter(f.value)}
+                  className={cn(
+                    "inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:h-9",
+                    filter === f.value
+                      ? "border-primary bg-secondary text-primary"
+                      : "border-border bg-card text-foreground hover:bg-muted"
                   )}
-                </div>
+                >
+                  {f.label}
+                  <span className="tabular text-xs text-muted-foreground">{counts[f.value]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {procurement.length === 0 ? (
+            <EmptyState
+              icon={ShoppingBag}
+              title="No purchase orders yet"
+              description="Record what you buy so deliveries flow straight into inventory."
+              action={
+                <Button onClick={() => setOrdering(true)}>
+                  <Plus aria-hidden />
+                  New order
+                </Button>
+              }
+            />
+          ) : visible.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No orders match"
+              description="Try another filter or search."
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setFilter("ALL");
+                    setSearch("");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              <ul className="space-y-3 md:hidden">
+                {visible.map((p) => (
+                  <li key={p.id} className={cn("rounded-xl border bg-card p-4", p.status === "CANCELLED" && "opacity-70")}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground">{p.item}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {categoryLabel(p.category)} · {p.supplier} · {formatDate(p.date)}
+                        </p>
+                      </div>
+                      <p className="tabular shrink-0 font-semibold text-foreground">{formatCurrency(p.totalAmount)}</p>
+                    </div>
+                    <p className="tabular mt-2 text-sm text-muted-foreground">
+                      {formatNumber(p.quantity)} × {formatCurrency(p.unitPrice)}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <DeliveryBadge status={p.status} />
+                      {p.status !== "CANCELLED" && <PaymentBadge status={p.paymentStatus} />}
+                    </div>
+                    {p.notes && <p className="mt-2 text-xs text-muted-foreground">{p.notes}</p>}
+                    <div className="mt-3">{actions(p, true)}</div>
+                  </li>
+                ))}
+              </ul>
 
-                {/* Notes */}
-                <div className="space-y-2">
-                  <Label htmlFor="receiving-notes">Delivery Notes (Optional)</Label>
-                  <Textarea
-                    id="receiving-notes"
-                    value={receivingNotes}
-                    onChange={(e) => setReceivingNotes(e.target.value)}
-                    placeholder="Any notes about the delivery condition, packaging, etc."
-                    rows={3}
-                  />
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex items-center justify-between pt-4 border-t">
-                  <div className="text-sm text-muted-foreground">
-                    This will add {receivedQuantity} units to inventory
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" onClick={() => setDialogOpen(false)}>
-                      Cancel
-                    </Button>
-                    <Button
-                      onClick={confirmReceive}
-                      disabled={receivedQuantity <= 0}
-                      className="gap-2"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Confirm Receipt
-                    </Button>
-                  </div>
-                </div>
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Item</TableHead>
+                      <TableHead className="text-right">Qty</TableHead>
+                      <TableHead className="hidden text-right lg:table-cell">Unit price</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead>Delivery</TableHead>
+                      <TableHead>Payment</TableHead>
+                      <TableHead className="text-right">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visible.map((p) => (
+                      <TableRow key={p.id} className={cn(p.status === "CANCELLED" && "opacity-70")}>
+                        <TableCell className="whitespace-nowrap">{formatDate(p.date)}</TableCell>
+                        <TableCell>
+                          <p className="font-medium text-foreground">{p.item}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {categoryLabel(p.category)} · {p.supplier}
+                          </p>
+                        </TableCell>
+                        <TableCell className="tabular text-right">{formatNumber(p.quantity)}</TableCell>
+                        <TableCell className="tabular hidden text-right lg:table-cell">{formatCurrency(p.unitPrice)}</TableCell>
+                        <TableCell className="tabular text-right font-semibold">{formatCurrency(p.totalAmount)}</TableCell>
+                        <TableCell>
+                          <DeliveryBadge status={p.status} />
+                        </TableCell>
+                        <TableCell>{p.status !== "CANCELLED" ? <PaymentBadge status={p.paymentStatus} /> : "—"}</TableCell>
+                        <TableCell>{actions(p)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <ReceiveDialog order={receiving} inventory={inventory} onClose={() => setReceiving(null)} />
+      <OrderDialog open={ordering} inventory={inventory} onClose={() => setOrdering(false)} />
+    </Page>
   );
 }

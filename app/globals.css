@@ -4,12 +4,19 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Little Acres design tokens
+ * Brand: agriculture green #1F7A3A, harvest amber accent, warm neutrals.
+ * Components must use these semantic tokens, never raw hex / palette classes.
+ */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  /* next/font exposes Geist as --font-geist-sans (the old self-reference broke the font) */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -17,16 +24,20 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar: var(--sidebar);
+
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -39,6 +50,19 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+
+  /* Status colours: solid (text/icons) + soft (badge/tile backgrounds) */
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-harvest: var(--harvest);
+  --color-harvest-soft: var(--harvest-soft);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -49,82 +73,149 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.45 0.12 145); /* Agriculture green #1F7A3A */
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+
+  --background: #f7f8f5;
+  --foreground: #17231b;
+  --card: #ffffff;
+  --card-foreground: #17231b;
+  --popover: #ffffff;
+  --popover-foreground: #17231b;
+
+  --primary: #1f7a3a;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf3ec;
+  --secondary-foreground: #14532d;
+  --muted: #f0f2ed;
+  --muted-foreground: #5b675f; /* 5.6:1 on white */
+  --accent: #eaf3ec;
+  --accent-foreground: #14532d;
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --border: #e2e6df;
+  --input: #d5dbd2;
+  --ring: #1f7a3a;
+
+  --success: #15803d;
+  --success-soft: #e7f5ec;
+  --warning: #b45309;
+  --warning-soft: #fef3e2;
+  --info: #0369a1;
+  --info-soft: #e5f2fa;
+  --danger-soft: #fdeceb;
+  --harvest: #c2780a;
+  --harvest-soft: #fdf4e3;
+
+  /* Chart palette: green, harvest amber, sky, terracotta, slate */
+  --chart-1: #1f7a3a;
+  --chart-2: #d98e04;
+  --chart-3: #0284c7;
+  --chart-4: #c2410c;
+  --chart-5: #64748b;
+
+  /* Deep forest sidebar */
+  --sidebar: #10291a;
+  --sidebar-foreground: #dfe9e1;
+  --sidebar-muted: #8fa596;
+  --sidebar-primary: #2e9a4f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1a3a26;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1f3d2a;
+  --sidebar-ring: #2e9a4f;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #0d1510;
+  --foreground: #e6ede7;
+  --card: #141f18;
+  --card-foreground: #e6ede7;
+  --popover: #141f18;
+  --popover-foreground: #e6ede7;
+  --primary: #3fae62;
+  --primary-foreground: #08140c;
+  --secondary: #1c2d22;
+  --secondary-foreground: #d4e6d8;
+  --muted: #1a261e;
+  --muted-foreground: #9aab9f;
+  --accent: #1c2d22;
+  --accent-foreground: #e6ede7;
+  --destructive: #ef5350;
+  --destructive-foreground: #ffffff;
+  --border: #24352a;
+  --input: #2c3f32;
+  --ring: #3fae62;
+
+  --success: #4ade80;
+  --success-soft: #14301f;
+  --warning: #fbbf24;
+  --warning-soft: #33270f;
+  --info: #38bdf8;
+  --info-soft: #0f2a38;
+  --danger-soft: #3a1514;
+  --harvest: #f5b544;
+  --harvest-soft: #33270f;
+
+  --chart-1: #3fae62;
+  --chart-2: #f5b544;
+  --chart-3: #38bdf8;
+  --chart-4: #fb7a4a;
+  --chart-5: #94a3b8;
+
+  --sidebar: #0a1a10;
+  --sidebar-foreground: #dfe9e1;
+  --sidebar-muted: #8fa596;
+  --sidebar-primary: #3fae62;
+  --sidebar-primary-foreground: #08140c;
+  --sidebar-accent: #15301f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1a3324;
+  --sidebar-ring: #3fae62;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight text-balance;
+  }
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  /* Figures line up in tables, KPIs and money */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

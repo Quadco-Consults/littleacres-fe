@@ -1,808 +1,341 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
-import {
-  getMockBatchById,
-  calculateBatchAge,
-  formatCurrency,
-  formatDate,
-} from "@/lib/mockData";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useParams } from "next/navigation";
+import { format, parseISO } from "date-fns";
+import { Bird, BookOpen, CalendarDays, Coins, Egg, Pencil, Skull, Syringe, Wheat } from "lucide-react";
+import { Page, PageHeader, KpiCard, KpiGrid, EmptyState } from "@/components/shared/Page";
+import { BatchFormDialog } from "@/components/poultry/BatchFormDialog";
+import { TrendChart } from "@/components/charts/TrendChart";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { useDB } from "@/lib/store";
+import { canAccess } from "@/lib/nav";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Bird,
-  Calendar,
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
-  Activity,
-  AlertTriangle,
-  Edit,
-  FileText,
-  Syringe,
-  ArrowLeft,
-  Egg,
-  Scale,
-  Package,
-} from "lucide-react";
-import {
-  LineChart,
-  Line,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
+  batchAge,
+  cumulativeMortalityPercent,
+  dailyTotals,
+  feedCost,
+  feedPerBirdGrams,
+  hdpPercent,
+  isLaying,
+  vaccinationStatus,
+} from "@/lib/data/metrics";
+import { formatCurrency, formatDate, formatNumber, formatShortDate } from "@/lib/format";
 
-export default function BatchDetailsPage() {
-  const params = useParams();
-  const batchId = params.id as string;
-  const batch = getMockBatchById(batchId);
+const VAC_BADGE = {
+  COMPLETED: { label: "Done", variant: "success" },
+  UPCOMING: { label: "Upcoming", variant: "info" },
+  OVERDUE: { label: "Overdue", variant: "danger" },
+} as const;
+
+function Detail({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b py-2.5 last:border-0">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-right text-sm font-medium">{value}</dd>
+    </div>
+  );
+}
+
+export default function BatchDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const batch = useDB((d) => d.batches.find((b) => b.id === id));
+  const allLogs = useDB((d) => d.dailyLogs);
+  const allVaccinations = useDB((d) => d.vaccinations);
+  const settings = useDB((d) => d.settings);
+  const role = useDB((d) => d.session!.role);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editKey, setEditKey] = useState(0);
+
+  const logs = useMemo(
+    () => allLogs.filter((l) => l.batchId === id).sort((a, b) => b.date.localeCompare(a.date)),
+    [allLogs, id]
+  );
+  const vaccinations = useMemo(
+    () => allVaccinations.filter((v) => v.batchId === id).sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate)),
+    [allVaccinations, id]
+  );
 
   if (!batch) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-        <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-          <Card className="border-destructive">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-destructive">
-                <AlertTriangle className="h-5 w-5" />
-                Batch Not Found
-              </CardTitle>
-              <CardDescription>
-                The batch you're looking for doesn't exist or has been removed.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Link href="/batches">
-                <Button variant="outline" className="gap-2">
-                  <ArrowLeft className="h-4 w-4" />
-                  Back to Batches
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      <Page>
+        <EmptyState
+          icon={Bird}
+          title="Batch not found"
+          description="It may have been deleted. Check the batch list."
+          action={
+            <Button render={<Link href="/batches" />} nativeButton={false}>
+              Back to batches
+            </Button>
+          }
+        />
+      </Page>
     );
   }
 
-  const age = calculateBatchAge(batch.arrivalDate);
-  const totalMortality = batch.initialCount - batch.currentCount;
-  const mortalityPercent = (totalMortality / batch.initialCount) * 100;
-  const totalInvestment = batch.initialCount * batch.costPerBird;
-
-  // Calculate performance metrics for layers
-  const isLayer = batch.type === "LAYER";
-  const recentLogs = batch.dailyLogs?.slice(0, 7) || [];
-
-  // Calculate FCR and HDP% for last 7 days (layers only)
-  let avgHDP = 0;
-  let totalFeed = 0;
-  let totalEggs = 0;
-
-  if (isLayer && recentLogs.length > 0) {
-    recentLogs.forEach(log => {
-      totalFeed += log.feedKg;
-      totalEggs += log.eggsCollected || 0;
-    });
-
-    // HDP% = (total eggs / (birds * days)) * 100
-    avgHDP = (totalEggs / (batch.currentCount * recentLogs.length)) * 100;
-  }
-
-  // Production chart data (last 7 days)
-  const productionChartData = recentLogs
-    .slice()
-    .reverse()
-    .map((log) => ({
-      date: format(log.date, "MMM dd"),
-      eggs: log.eggsCollected || 0,
-      mortality: log.mortality,
-      hdp: log.eggsCollected
-        ? ((log.eggsCollected / batch.currentCount) * 100).toFixed(1)
-        : 0,
-    }));
-
-  // Feed consumption chart data
-  const feedChartData = recentLogs
-    .slice()
-    .reverse()
-    .map((log) => ({
-      date: format(log.date, "MMM dd"),
-      feed: log.feedKg,
-      feedPerBird: ((log.feedKg * 1000) / batch.currentCount).toFixed(0),
-    }));
+  const age = batchAge(batch.arrivalDate);
+  const laying = isLaying(batch, settings);
+  const deaths = batch.initialCount - batch.currentCount;
+  const mortality = cumulativeMortalityPercent(batch);
+  const last14 = dailyTotals(logs, 14);
+  const last7 = last14.slice(7);
+  const eggs7 = last7.reduce((t, r) => t + r.eggs, 0);
+  const feed7 = last7.reduce((t, r) => t + r.feedKg, 0);
+  const daysLogged7 = last7.filter((r) => r.feedKg || r.eggs || r.mortality).length || 1;
+  const hdp7 = laying ? hdpPercent(eggs7 / daysLogged7, batch.currentCount) : 0;
+  const feedPerBird = feedPerBirdGrams(feed7 / daysLogged7, batch.currentCount);
+  const totalFeed = logs.reduce((t, l) => t + l.feedKg, 0);
+  const chart = last14.map((r) => ({
+    label: format(parseISO(r.date), "dd MMM"),
+    eggs: r.eggs,
+    mortality: r.mortality,
+    feedKg: r.feedKg,
+    gPerBird: Math.round(feedPerBirdGrams(r.feedKg, batch.currentCount)),
+  }));
+  const canEdit = role === "OWNER" || role === "MANAGER";
+  const canLog = canAccess(role, "/daily-log");
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-        {/* Header with Back Button */}
-        <div className="flex items-center gap-4">
-          <Link href="/batches">
-            <Button variant="ghost" size="sm" className="gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-          </Link>
-          <Separator orientation="vertical" className="h-8" />
-          <div className="flex-1">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Bird className="h-5 w-5 text-primary" />
-              </div>
+    <Page>
+      <PageHeader
+        back={{ href: "/batches", label: "Batches" }}
+        title={batch.batchCode}
+        meta={
+          <>
+            <Badge variant={batch.type === "LAYER" ? "harvest" : "info"}>{batch.type === "LAYER" ? "Layer" : "Broiler"}</Badge>
+            <Badge variant={batch.status === "ACTIVE" ? "success" : "neutral"}>
+              {batch.status === "ACTIVE" ? "Active" : batch.status.toLowerCase()}
+            </Badge>
+          </>
+        }
+        description={`${batch.breed} · ${age.weeks} weeks ${age.days} days old · from ${batch.supplier}`}
+        actions={
+          <>
+            {canEdit && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEditKey((k) => k + 1);
+                  setEditOpen(true);
+                }}
+              >
+                <Pencil aria-hidden /> Edit
+              </Button>
+            )}
+            {canLog && batch.status === "ACTIVE" && (
+              <Button render={<Link href="/daily-log" />} nativeButton={false}>
+                <BookOpen aria-hidden /> Record today
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <KpiGrid>
+        <KpiCard label="Birds alive" value={formatNumber(batch.currentCount)} icon={Bird} hint={`of ${formatNumber(batch.initialCount)} received`} />
+        <KpiCard
+          label="Mortality"
+          value={`${mortality.toFixed(2)}%`}
+          icon={Skull}
+          tone={mortality >= 5 ? "danger" : "neutral"}
+          hint={`${formatNumber(deaths)} birds`}
+        />
+        {laying ? (
+          <KpiCard label="HDP · 7-day avg" value={`${hdp7.toFixed(1)}%`} icon={Egg} tone="harvest" hint={`${formatNumber(eggs7)} eggs`} />
+        ) : (
+          <KpiCard
+            label={batch.type === "LAYER" ? "Point of lay" : "Age"}
+            value={batch.type === "LAYER" ? `in ${Math.max(0, settings.layerMaturityWeeks - age.weeks)} wks` : `${age.weeks} wks`}
+            icon={CalendarDays}
+            tone="harvest"
+            hint={batch.type === "LAYER" ? `at ${settings.layerMaturityWeeks} weeks` : "Broiler"}
+          />
+        )}
+        <KpiCard label="Feed · 7-day avg" value={`${formatNumber(feedPerBird)} g`} icon={Wheat} tone="info" hint="per bird per day" />
+      </KpiGrid>
+
+      <Tabs defaultValue="performance">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="performance">Performance</TabsTrigger>
+          <TabsTrigger value="log">Logbook ({logs.length})</TabsTrigger>
+          <TabsTrigger value="health">Health ({vaccinations.length})</TabsTrigger>
+          <TabsTrigger value="details">Details</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="performance" className="mt-4 grid gap-6 lg:grid-cols-2">
+          {laying && (
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base font-semibold">Eggs collected</CardTitle>
+                <CardDescription>Last 14 days</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <TrendChart
+                  data={chart}
+                  xKey="label"
+                  series={[{ key: "eggs", label: "Eggs", color: "var(--chart-2)" }]}
+                  summary={`${formatNumber(eggs7)} eggs in the last 7 days`}
+                />
+              </CardContent>
+            </Card>
+          )}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base font-semibold">Deaths per day</CardTitle>
+              <CardDescription>Last 14 days</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TrendChart
+                data={chart}
+                xKey="label"
+                height={200}
+                series={[{ key: "mortality", label: "Deaths", color: "var(--chart-4)", type: "bar" }]}
+                summary="Daily deaths over 14 days"
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base font-semibold">Feed per bird</CardTitle>
+              <CardDescription>Grams per bird per day</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TrendChart
+                data={chart}
+                xKey="label"
+                height={200}
+                series={[{ key: "gPerBird", label: "g/bird", color: "var(--chart-1)", type: "bar" }]}
+                summary="Feed grams per bird per day over 14 days"
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="log" className="mt-4">
+          <Card className="py-0">
+            {logs.length === 0 ? (
+              <EmptyState icon={BookOpen} title="No log entries yet" description="Entries appear here when you save the Daily Log." />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead className="text-right">Deaths</TableHead>
+                    <TableHead className="text-right">Feed (kg)</TableHead>
+                    <TableHead className="text-right">g/bird</TableHead>
+                    {batch.type === "LAYER" && <TableHead className="text-right">Eggs</TableHead>}
+                    {batch.type === "LAYER" && <TableHead className="text-right">HDP</TableHead>}
+                    <TableHead>Notes</TableHead>
+                    <TableHead>By</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {logs.slice(0, 60).map((l) => {
+                    const high = (l.mortality / batch.currentCount) * 100 >= settings.mortalityAlertPercent;
+                    return (
+                      <TableRow key={l.id}>
+                        <TableCell className="font-medium">{formatDate(l.date)}</TableCell>
+                        <TableCell className={cn("text-right", high && "font-semibold text-danger")}>{l.mortality}</TableCell>
+                        <TableCell className="text-right">{formatNumber(l.feedKg)}</TableCell>
+                        <TableCell className="text-right">{formatNumber(feedPerBirdGrams(l.feedKg, batch.currentCount))}</TableCell>
+                        {batch.type === "LAYER" && <TableCell className="text-right">{l.eggsCollected ? formatNumber(l.eggsCollected) : "—"}</TableCell>}
+                        {batch.type === "LAYER" && (
+                          <TableCell className="text-right">
+                            {l.eggsCollected ? `${hdpPercent(l.eggsCollected, batch.currentCount).toFixed(1)}%` : "—"}
+                          </TableCell>
+                        )}
+                        <TableCell className="max-w-64 truncate whitespace-normal text-muted-foreground">{l.observations || "—"}</TableCell>
+                        <TableCell className="text-muted-foreground">{l.recordedBy}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="health" className="mt-4">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between">
               <div>
-                <h1 className="text-3xl font-bold tracking-tight">
-                  {batch.batchCode}
-                </h1>
-                <p className="text-muted-foreground text-sm">
-                  {batch.breed} • {age.weeks} weeks, {age.days} days old
-                </p>
+                <CardTitle className="text-base font-semibold">Vaccinations</CardTitle>
+                <CardDescription>Schedule and history for this batch</CardDescription>
               </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge
-              variant={batch.type === "LAYER" ? "default" : "secondary"}
-              className="text-sm px-3 py-1"
-            >
-              {batch.type}
-            </Badge>
-            <Badge
-              variant={batch.status === "ACTIVE" ? "default" : "secondary"}
-              className="text-sm px-3 py-1"
-            >
-              {batch.status}
-            </Badge>
-          </div>
-        </div>
-
-        {/* Quick Stats Overview */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Initial Count
-                </CardTitle>
-                <Bird className="h-4 w-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {batch.initialCount.toLocaleString()}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                {formatDate(batch.arrivalDate)}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Current Count
-                </CardTitle>
-                <Activity className="h-4 w-4 text-green-600" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-green-700">
-                {batch.currentCount.toLocaleString()}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Active birds
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Mortality
-                </CardTitle>
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-amber-700">
-                {totalMortality.toLocaleString()}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                {mortalityPercent.toFixed(2)}% mortality rate
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Cost per Bird
-                </CardTitle>
-                <DollarSign className="h-4 w-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {formatCurrency(batch.costPerBird)}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Initial purchase price
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all duration-200">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Total Investment
-                </CardTitle>
-                <DollarSign className="h-4 w-4 text-primary" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-primary">
-                {formatCurrency(totalInvestment)}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Initial purchase cost
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Quick Actions */}
-        <Card className="border">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-lg">Quick Actions</CardTitle>
-            <CardDescription>Common tasks for this batch</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Button variant="outline" className="h-auto py-3 px-4 justify-start">
-                <Edit className="h-4 w-4 mr-3 text-muted-foreground" />
-                <div className="text-left">
-                  <div className="text-sm font-medium">Edit Batch</div>
-                  <div className="text-xs text-muted-foreground">
-                    Update details
-                  </div>
-                </div>
-              </Button>
-              <Button variant="outline" className="h-auto py-3 px-4 justify-start">
-                <FileText className="h-4 w-4 mr-3 text-muted-foreground" />
-                <div className="text-left">
-                  <div className="text-sm font-medium">Record Mortality</div>
-                  <div className="text-xs text-muted-foreground">
-                    Log daily deaths
-                  </div>
-                </div>
-              </Button>
-              {isLayer && (
-                <Button variant="outline" className="h-auto py-3 px-4 justify-start">
-                  <Egg className="h-4 w-4 mr-3 text-muted-foreground" />
-                  <div className="text-left">
-                    <div className="text-sm font-medium">Record Production</div>
-                    <div className="text-xs text-muted-foreground">
-                      Log egg collection
-                    </div>
-                  </div>
+              {canAccess(role, "/vaccinations") && (
+                <Button variant="outline" render={<Link href="/vaccinations" />} nativeButton={false}>
+                  <Syringe aria-hidden /> Manage
                 </Button>
               )}
-              <Button variant="outline" className="h-auto py-3 px-4 justify-start">
-                <Package className="h-4 w-4 mr-3 text-muted-foreground" />
-                <div className="text-left">
-                  <div className="text-sm font-medium">Record Feed</div>
-                  <div className="text-xs text-muted-foreground">
-                    Log feed usage
-                  </div>
-                </div>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent className="px-2">
+              {vaccinations.length === 0 ? (
+                <EmptyState icon={Syringe} title="No vaccinations scheduled" className="py-8" />
+              ) : (
+                <ul className="divide-y">
+                  {vaccinations.map((v) => {
+                    const st = vaccinationStatus(v);
+                    return (
+                      <li key={v.id} className="flex items-center justify-between gap-3 px-2 py-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">{v.vaccineName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {v.dose} · {st === "COMPLETED" ? `given ${formatShortDate(v.administeredDate ?? v.scheduledDate)}` : `due ${formatShortDate(v.scheduledDate)}`}
+                          </p>
+                        </div>
+                        <Badge variant={VAC_BADGE[st].variant}>{VAC_BADGE[st].label}</Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-        {/* Tabbed Content */}
-        <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList variant="line">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="performance">Performance</TabsTrigger>
-            <TabsTrigger value="history">History</TabsTrigger>
-            <TabsTrigger value="health">Health & Vaccination</TabsTrigger>
-          </TabsList>
-
-          {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-4">
-            <div className="grid gap-4 lg:grid-cols-2">
-              {/* Batch Information */}
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-lg">Batch Information</CardTitle>
-                  <CardDescription>Basic details and supplier info</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">Batch Code</p>
-                      <p className="font-medium">{batch.batchCode}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Type</p>
-                      <p className="font-medium">{batch.type}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Breed</p>
-                      <p className="font-medium">{batch.breed}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Age</p>
-                      <p className="font-medium">
-                        {age.weeks}w {age.days}d ({age.totalDays} days)
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Arrival Date</p>
-                      <p className="font-medium">{formatDate(batch.arrivalDate)}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Supplier</p>
-                      <p className="font-medium">{batch.supplier}</p>
-                    </div>
-                  </div>
-                  {batch.notes && (
-                    <div>
-                      <p className="text-sm text-muted-foreground mb-1">Notes</p>
-                      <p className="text-sm bg-muted p-3 rounded-md">{batch.notes}</p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Current Status */}
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-lg">Current Status</CardTitle>
-                  <CardDescription>Real-time batch metrics</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center p-3 rounded-lg bg-muted/50">
-                      <span className="text-sm font-medium">Initial Birds</span>
-                      <span className="text-lg font-bold">
-                        {batch.initialCount.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center p-3 rounded-lg bg-green-50 border border-green-200">
-                      <span className="text-sm font-medium text-green-900">
-                        Current Birds
-                      </span>
-                      <span className="text-lg font-bold text-green-700">
-                        {batch.currentCount.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center p-3 rounded-lg bg-amber-50 border border-amber-200">
-                      <span className="text-sm font-medium text-amber-900">
-                        Total Deaths
-                      </span>
-                      <span className="text-lg font-bold text-amber-700">
-                        {totalMortality.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center p-3 rounded-lg bg-muted/50">
-                      <span className="text-sm font-medium">Survival Rate</span>
-                      <span className="text-lg font-bold text-primary">
-                        {(100 - mortalityPercent).toFixed(2)}%
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Financial Summary */}
-            <Card className="border">
+        <TabsContent value="details" className="mt-4 grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base font-semibold">Batch information</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl>
+                <Detail label="Batch code" value={batch.batchCode} />
+                <Detail label="Breed" value={batch.breed} />
+                <Detail label="Arrived" value={formatDate(batch.arrivalDate)} />
+                <Detail label="Supplier" value={batch.supplier} />
+                <Detail label="Notes" value={batch.notes || "—"} />
+              </dl>
+            </CardContent>
+          </Card>
+          {canAccess(role, "/financial") && (
+            <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Financial Summary</CardTitle>
-                <CardDescription>Investment and cost breakdown</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-4 md:grid-cols-4">
-                  <div className="p-4 rounded-lg bg-muted/50">
-                    <p className="text-sm text-muted-foreground mb-1">
-                      Cost per Bird
-                    </p>
-                    <p className="text-xl font-bold">
-                      {formatCurrency(batch.costPerBird)}
-                    </p>
-                  </div>
-                  <div className="p-4 rounded-lg bg-muted/50">
-                    <p className="text-sm text-muted-foreground mb-1">
-                      Initial Investment
-                    </p>
-                    <p className="text-xl font-bold">
-                      {formatCurrency(totalInvestment)}
-                    </p>
-                  </div>
-                  <div className="p-4 rounded-lg bg-muted/50">
-                    <p className="text-sm text-muted-foreground mb-1">
-                      Current Value
-                    </p>
-                    <p className="text-xl font-bold">
-                      {formatCurrency(batch.currentCount * batch.costPerBird)}
-                    </p>
-                  </div>
-                  <div className="p-4 rounded-lg bg-muted/50">
-                    <p className="text-sm text-muted-foreground mb-1">
-                      Loss from Mortality
-                    </p>
-                    <p className="text-xl font-bold text-destructive">
-                      {formatCurrency(totalMortality * batch.costPerBird)}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Performance Tab */}
-          <TabsContent value="performance" className="space-y-4">
-            {isLayer ? (
-              <>
-                {/* Performance Metrics */}
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Card className="border hover:shadow-md transition-all duration-200">
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">
-                          Avg HDP% (7 days)
-                        </CardTitle>
-                        <TrendingUp className="h-4 w-4 text-primary" />
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold text-primary">
-                        {avgHDP.toFixed(1)}%
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Hen-day production rate
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border hover:shadow-md transition-all duration-200">
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">
-                          Total Eggs (7 days)
-                        </CardTitle>
-                        <Egg className="h-4 w-4 text-amber-600" />
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold text-amber-700">
-                        {totalEggs.toLocaleString()}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        {(totalEggs / 30).toFixed(0)} crates
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border hover:shadow-md transition-all duration-200">
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">
-                          Avg Feed per Bird
-                        </CardTitle>
-                        <Package className="h-4 w-4 text-green-600" />
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold text-green-700">
-                        {((totalFeed * 1000) / (batch.currentCount * recentLogs.length)).toFixed(0)}g
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Per bird per day
-                      </p>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                {/* Production Chart */}
-                <Card className="border">
-                  <CardHeader>
-                    <CardTitle className="text-lg">Egg Production Trend</CardTitle>
-                    <CardDescription>Daily egg collection (last 7 days)</CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={productionChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis
-                          dataKey="date"
-                          stroke="#94a3b8"
-                          fontSize={12}
-                          tickLine={false}
-                        />
-                        <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: "white",
-                            border: "1px solid #e2e8f0",
-                            borderRadius: "6px",
-                            fontSize: "12px",
-                          }}
-                        />
-                        <Bar dataKey="eggs" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </CardContent>
-                </Card>
-
-                {/* HDP Trend */}
-                <Card className="border">
-                  <CardHeader>
-                    <CardTitle className="text-lg">HDP% Trend</CardTitle>
-                    <CardDescription>
-                      Hen-day production percentage (last 7 days)
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    <ResponsiveContainer width="100%" height={300}>
-                      <LineChart data={productionChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis
-                          dataKey="date"
-                          stroke="#94a3b8"
-                          fontSize={12}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          stroke="#94a3b8"
-                          fontSize={12}
-                          tickLine={false}
-                          domain={[0, 100]}
-                        />
-                        <Tooltip
-                          formatter={(value) => `${value}%`}
-                          contentStyle={{
-                            backgroundColor: "white",
-                            border: "1px solid #e2e8f0",
-                            borderRadius: "6px",
-                            fontSize: "12px",
-                          }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="hdp"
-                          stroke="#1F7A3A"
-                          strokeWidth={2}
-                          dot={{ fill: "#1F7A3A", r: 4 }}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </CardContent>
-                </Card>
-              </>
-            ) : (
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-lg">Broiler Performance</CardTitle>
-                  <CardDescription>
-                    Performance metrics for broiler batches
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-center py-12">
-                    <Scale className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                    <p className="text-muted-foreground">
-                      Weight tracking and FCR metrics coming soon
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Feed Consumption */}
-            <Card className="border">
-              <CardHeader>
-                <CardTitle className="text-lg">Feed Consumption</CardTitle>
-                <CardDescription>Daily feed usage (last 7 days)</CardDescription>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={feedChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                    <XAxis
-                      dataKey="date"
-                      stroke="#94a3b8"
-                      fontSize={12}
-                      tickLine={false}
-                    />
-                    <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "white",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: "6px",
-                        fontSize: "12px",
-                      }}
-                    />
-                    <Bar dataKey="feed" fill="#22c55e" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* History Tab */}
-          <TabsContent value="history" className="space-y-4">
-            <Card className="border">
-              <CardHeader>
-                <CardTitle className="text-lg">Daily Log History</CardTitle>
-                <CardDescription>
-                  Recent daily entries for this batch ({recentLogs.length} records)
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {recentLogs.length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead className="text-right">Mortality</TableHead>
-                          <TableHead className="text-right">Feed (kg)</TableHead>
-                          {isLayer && (
-                            <>
-                              <TableHead className="text-right">Eggs</TableHead>
-                              <TableHead className="text-right">HDP%</TableHead>
-                            </>
-                          )}
-                          <TableHead>Observations</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {recentLogs.map((log) => {
-                          const hdp = log.eggsCollected
-                            ? ((log.eggsCollected / batch.currentCount) * 100).toFixed(1)
-                            : "0";
-                          return (
-                            <TableRow key={log.id}>
-                              <TableCell className="font-medium">
-                                {format(log.date, "dd-MMM-yyyy")}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <span
-                                  className={
-                                    log.mortality > 2
-                                      ? "text-destructive font-medium"
-                                      : ""
-                                  }
-                                >
-                                  {log.mortality}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {log.feedKg.toLocaleString()}
-                              </TableCell>
-                              {isLayer && (
-                                <>
-                                  <TableCell className="text-right">
-                                    {log.eggsCollected?.toLocaleString() || 0}
-                                  </TableCell>
-                                  <TableCell className="text-right">
-                                    <Badge variant="outline">{hdp}%</Badge>
-                                  </TableCell>
-                                </>
-                              )}
-                              <TableCell className="text-sm text-muted-foreground max-w-xs truncate">
-                                {log.observations || "-"}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : (
-                  <div className="text-center py-12">
-                    <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                    <p className="text-muted-foreground">
-                      No daily logs recorded yet
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Health & Vaccination Tab */}
-          <TabsContent value="health" className="space-y-4">
-            <Card className="border">
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <Syringe className="h-5 w-5 text-primary" />
-                  Vaccination Schedule
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <Coins className="size-4 text-muted-foreground" aria-hidden /> Costs
                 </CardTitle>
-                <CardDescription>
-                  Health records and vaccination tracking
-                </CardDescription>
+                <CardDescription>Bird purchase plus logged feed (estimate)</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-center py-12">
-                  <Syringe className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                  <p className="text-muted-foreground mb-2">
-                    Vaccination tracking coming soon
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Schedule and track vaccinations for this batch
-                  </p>
-                </div>
+                <dl>
+                  <Detail label="Birds" value={`${formatNumber(batch.initialCount)} × ${formatCurrency(batch.costPerBird)}`} />
+                  <Detail label="Purchase cost" value={formatCurrency(batch.initialCount * batch.costPerBird)} />
+                  <Detail label={`Feed logged (${formatNumber(totalFeed)} kg)`} value={formatCurrency(feedCost(totalFeed, settings))} />
+                  <Detail label="Value lost to mortality" value={<span className="text-danger">{formatCurrency(deaths * batch.costPerBird)}</span>} />
+                </dl>
               </CardContent>
             </Card>
+          )}
+        </TabsContent>
+      </Tabs>
 
-            <Card className="border">
-              <CardHeader>
-                <CardTitle className="text-lg">Health Observations</CardTitle>
-                <CardDescription>
-                  Recent health notes from daily logs
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {recentLogs.slice(0, 5).map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-3 rounded-lg bg-muted/50 border"
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-sm font-medium">
-                          {format(log.date, "dd-MMM-yyyy")}
-                        </span>
-                        {log.mortality > 2 && (
-                          <Badge variant="destructive" className="text-xs">
-                            High Mortality
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {log.observations || "No observations recorded"}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
+      {canEdit && <BatchFormDialog key={editKey} open={editOpen} onOpenChange={setEditOpen} batch={batch} />}
+    </Page>
   );
 }
