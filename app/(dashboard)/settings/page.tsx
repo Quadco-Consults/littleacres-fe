@@ -41,7 +41,7 @@ export default function SettingsPage() {
     <Page>
       <PageHeader title="Settings" description="Farm details and the defaults used across logs, stock and sales." />
 
-      <div className="grid gap-6 lg:grid-cols-[12rem_1fr]">
+      <div className="grid max-w-5xl gap-6 lg:grid-cols-[12rem_1fr]">
         <nav aria-label="Settings sections" className="hidden lg:block">
           <ul className="sticky top-24 space-y-1">
             {NAV.map((n) => (

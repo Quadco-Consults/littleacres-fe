@@ -106,7 +106,7 @@ export default function ProfilePage() {
         }
       />
 
-      <section aria-labelledby="account-title" className="overflow-hidden rounded-xl border bg-card shadow-xs">
+      <section aria-labelledby="account-title" className="max-w-3xl overflow-hidden rounded-xl border bg-card shadow-xs">
         <div className="flex items-center gap-4 border-b px-4 py-5 sm:px-6">
           <Avatar className="size-16">
             <AvatarFallback className="bg-primary text-lg font-semibold text-primary-foreground">

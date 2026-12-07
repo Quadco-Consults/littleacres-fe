@@ -39,16 +39,6 @@ function DialogOverlay({
   )
 }
 
-/**
- * Callers pass widths like `max-w-2xl`. On phones the sheet is always full
- * width, so unprefixed max-w-* classes are applied from `sm:` up (otherwise
- * the base `sm:max-w-lg` would silently win).
- */
-function desktopWidth(className: DialogPrimitive.Popup.Props["className"]) {
-  if (typeof className !== "string") return undefined
-  return className.replace(/(^|\s)max-w-(\S+)/g, "$1sm:max-w-$2")
-}
-
 function DialogContent({
   className,
   children,
@@ -64,9 +54,11 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           // Phones: bottom sheet. sm+: centred modal (default width lg).
-          "fixed inset-x-0 bottom-0 z-50 grid max-h-[92dvh] w-full gap-4 overflow-y-auto rounded-t-2xl bg-popover p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm text-popover-foreground shadow-2xl ring-1 ring-foreground/10 duration-200 outline-none data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-8 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-8",
-          "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-6 sm:data-open:slide-in-from-bottom-0 sm:data-open:zoom-in-95 sm:data-closed:slide-out-to-bottom-0 sm:data-closed:zoom-out-95",
-          desktopWidth(className)
+          // Width: max-w-lg by default; callers override with a plain max-w-* class
+          // (written literally so Tailwind generates it). Phones: bottom sheet.
+          "fixed inset-x-0 bottom-0 z-50 mx-auto grid max-h-[92dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-t-2xl bg-popover p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm text-popover-foreground shadow-2xl ring-1 ring-foreground/10 duration-200 outline-none data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-8 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-8",
+          "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:mx-0 sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-6 sm:data-open:slide-in-from-bottom-0 sm:data-open:zoom-in-95 sm:data-closed:slide-out-to-bottom-0 sm:data-closed:zoom-out-95",
+          className
         )}
         {...props}
       >
