@@ -26,8 +26,11 @@ export function syncAccounts(opts: { includeStockTrueUp?: boolean } = {}): Omit<
   updateDB((db) => {
     const r = syncLedger(db, "Auto-posting", new Date(), opts);
     out = { posted: r.posted, reversed: r.reversed, unchanged: r.unchanged };
-    // Avoid a write (and a re-render) when nothing changed.
-    return r.posted || r.reversed ? setLedger(db, r.ledger) : db;
+    if (r.posted || r.reversed) return setLedger(db, r.ledger);
+    // Nothing to post: still record the check, but at most once a minute to avoid needless writes.
+    const last = db.ledger.accountingSettings.lastSyncAt;
+    if (last && Date.now() - new Date(last).getTime() < 60_000) return db;
+    return setLedger(db, { ...db.ledger, accountingSettings: { ...db.ledger.accountingSettings, lastSyncAt: new Date() } });
   });
   return out;
 }

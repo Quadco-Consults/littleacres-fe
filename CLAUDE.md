@@ -6,6 +6,27 @@ A mobile-first web application for managing mixed livestock farm operations in K
 **Current Phase:** Phase 1 - Poultry Operations MVP
 **Target:** Replace paper poultry logbook entirely
 
+## Current Implementation (read first)
+
+The app currently runs **frontend-only**: the Prisma/Auth.js stack below is the target, not what exists yet.
+
+- **Data:** `lib/store.ts` is a typed client database (`FarmDB`, `lib/data/types.ts`) persisted to
+  localStorage and shared by every page (`useCollection("sales")`, `useDB(db => …)`, `updateDB(…)`).
+  Seed data (`lib/data/seed.ts`) is date-shifted so "today" always has data; bump `DB_VERSION` when
+  the shape changes. This module is the seam for a real API later.
+- **Auth:** demo session (`signIn`/`signOut` in `lib/data/actions.ts`), role-based nav and route
+  guard in `components/layout/AppShell.tsx` + `lib/nav.ts` (`canAccess`).
+- **Poultry logbook:** the Daily Log is the source of truth for mortality, feed and eggs;
+  `saveDay()` updates bird counts and feed stock by deltas.
+- **Accounting (IFRS):** `lib/accounting/` — double-entry ledger in kobo integers, immutable
+  journals (corrections by reversal), period locks, automatic posting from operations (`sync.ts`,
+  run in the background by `LedgerAutoSync`), IAS 41 biological assets, IAS 16 depreciation,
+  IAS 2 inventory true-up, IFRS 15 contract liabilities, IFRS 9 ECL, IAS 7 direct cash flows.
+  Statements in `reports.ts`. Tests: `npm test` (Vitest) — keep them green.
+- **UI kit:** `components/shared/Page.tsx` (Page, PageHeader, KpiCard, EmptyState, Field),
+  `useConfirm()` for destructive actions, `toast` from sonner; semantic colour tokens in
+  `app/globals.css` (no raw palette classes).
+
 ## Tech Stack
 
 ### Core Framework

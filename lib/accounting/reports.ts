@@ -47,18 +47,20 @@ export function periodPresets(today: string, fyStartMonth: number): Record<strin
   };
 }
 
-/** The same-length period immediately before (IAS 1 comparative). */
+/**
+ * Comparative period (IAS 1.38): a whole month compares with the previous
+ * month; any other period (year to date, quarter to date, custom) compares
+ * with the same dates one year earlier.
+ */
 export function previousPeriod(p: Period): Period {
   const from = parseISO(p.from);
-  const to = parseISO(p.to);
-  const days = Math.round((+to - +from) / 86400000) + 1;
   const isWholeMonth = p.from.endsWith("-01") && iso(endOfMonth(from)) === p.to;
   if (isWholeMonth) {
     const m = addMonths(from, -1);
     return { from: iso(m), to: iso(endOfMonth(m)), label: format(m, "MMMM yyyy") };
   }
-  const prevTo = subDays(from, 1);
-  const prevFrom = subDays(from, days);
+  const prevFrom = addMonths(from, -12);
+  const prevTo = addMonths(parseISO(p.to), -12);
   return { from: iso(prevFrom), to: iso(prevTo), label: `${format(prevFrom, "dd MMM yyyy")} – ${format(prevTo, "dd MMM yyyy")}` };
 }
 

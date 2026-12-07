@@ -338,11 +338,13 @@ function syncFixedAssets(db: FarmDB, ledger: LedgerState): FixedAsset[] {
   );
   const kept = ledger.fixedAssets.filter((a) => !a.sourceKey || wanted.has(a.sourceKey) || a.disposedOn);
   for (const [sourceKey, p] of wanted) {
-    const existing = kept.find((a) => a.sourceKey === sourceKey);
+    const index = kept.findIndex((a) => a.sourceKey === sourceKey);
     const cost = toKobo(p.totalAmount);
-    if (existing) {
+    if (index >= 0) {
+      const existing = kept[index]!;
+      // Never mutate: the old object is still part of the current store snapshot.
       if (existing.cost !== cost || existing.acquisitionDate !== key(p.date)) {
-        Object.assign(existing, { cost, acquisitionDate: key(p.date), name: `${p.item} (${p.quantity})` });
+        kept[index] = { ...existing, cost, acquisitionDate: key(p.date), name: `${p.item} (${p.quantity})` };
       }
       continue;
     }

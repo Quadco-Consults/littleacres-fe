@@ -4,7 +4,7 @@ import type { FarmDB } from "@/lib/data/types";
 import { DEFAULT_ACCOUNTS, ACC } from "./chartOfAccounts";
 import { createEntry, reverseEntry, toKobo, validateEntry, movements, debitBalance } from "./ledger";
 import { syncLedger, depreciationSchedule } from "./sync";
-import { cashFlows, changesInEquity, financialPosition, periodPresets, profitOrLoss, trialBalance } from "./reports";
+import { cashFlows, changesInEquity, financialPosition, periodPresets, previousPeriod, profitOrLoss, trialBalance } from "./reports";
 import { fairValueEntry, valuationLines, biologicalCounts, bioCarrying } from "./valuation";
 import type { FixedAsset } from "./types";
 
@@ -91,6 +91,13 @@ describe("ledger core", () => {
     const b = createEntry([a], draft, DEFAULT_ACCOUNTS, settings, "t");
     expect(a.number).toBe("JV-2026-000001");
     expect(b.number).toBe("JV-2026-000002");
+  });
+});
+
+describe("comparative periods (IAS 1.38)", () => {
+  it("compares a month with the previous month and year-to-date with the same dates last year", () => {
+    expect(previousPeriod({ from: "2026-11-01", to: "2026-11-30", label: "" })).toMatchObject({ from: "2026-10-01", to: "2026-10-31" });
+    expect(previousPeriod({ from: "2026-01-01", to: "2026-12-07", label: "" })).toMatchObject({ from: "2025-01-01", to: "2025-12-07" });
   });
 });
 
