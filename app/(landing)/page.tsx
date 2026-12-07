@@ -1,423 +1,281 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight, ClipboardCheck, MapPin, ShoppingBasket, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Egg,
-  DollarSign,
-  Package,
-  ShoppingCart,
-  BarChart3,
-  Smartphone,
-} from "lucide-react";
-import { mockProducts, formatCurrency } from "@/lib/mockProducts";
-import { Badge } from "@/components/ui/badge";
+import { LandingHeader } from "@/components/landing/LandingHeader";
+import { ProduceSection } from "@/components/landing/ProduceSection";
+import { ContactDetails } from "@/components/landing/ContactDetails";
+
+export const metadata: Metadata = {
+  title: { absolute: "Little Acres Ranch · Fresh eggs, milk and poultry in Kuje, Abuja" },
+  description:
+    "Little Acres Ranch is a working livestock farm in Kuje, Abuja. Order farm-fresh eggs, milk, broilers and point-of-lay pullets for delivery across Kuje and nearby Abuja.",
+};
+
+const PROMISES = [
+  { icon: Truck, text: "Delivered across Kuje and nearby Abuja" },
+  { icon: ClipboardCheck, text: "Every flock logged daily: feed, health and eggs" },
+  { icon: MapPin, text: "Visit the farm by appointment" },
+];
+
+const PRACTICES = [
+  {
+    title: "Layers for table eggs",
+    body: "Our laying flocks are raised on the farm from day-old chicks. Eggs are collected, graded and crated daily.",
+  },
+  {
+    title: "Broilers and pullets",
+    body: "Broilers are grown to market weight for homes and restaurants. Point-of-lay pullets go to farmers starting a flock.",
+  },
+  {
+    title: "Cattle and fresh milk",
+    body: "Our mixed herd grazes the ranch pasture. Milk is collected each morning and sold fresh.",
+  },
+  {
+    title: "Records you can trust",
+    body: "Mortality, feed, vaccinations and stock are recorded every day, so problems are caught early.",
+  },
+];
 
 export default function LandingPage() {
+  const year = new Date().getFullYear();
+
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header with Real Logo */}
-      <header className="border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 sticky top-0 z-50">
-        <div className="container mx-auto flex h-20 items-center justify-between px-6 lg:px-12 max-w-7xl">
-          <div className="flex items-center gap-3">
-            <div className="relative h-12 w-12">
+    <>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
+      <LandingHeader />
+
+      <main id="main" className="flex-1">
+        {/* Hero */}
+        <section aria-labelledby="hero-title" className="border-b bg-card">
+          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-2 lg:gap-14 lg:px-8 lg:py-20">
+            <div>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-sm font-medium text-primary">
+                <MapPin className="size-4" aria-hidden />
+                Kuje, Abuja (FCT)
+              </p>
+              <h1
+                id="hero-title"
+                className="mt-4 text-4xl font-semibold tracking-tight text-balance text-foreground sm:text-5xl lg:text-6xl"
+              >
+                Fresh eggs, milk and poultry from our farm in Kuje
+              </h1>
+              <p className="mt-5 max-w-xl text-lg text-muted-foreground">
+                Little Acres Ranch is a working livestock farm raising layers, broilers and cattle on the edge of
+                Abuja. Order direct from the farm and we deliver to your door.
+              </p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Button size="lg" render={<Link href="/order" />} nativeButton={false}>
+                  <ShoppingBasket aria-hidden />
+                  Order fresh produce
+                </Button>
+                <Button size="lg" variant="outline" render={<a href="#produce" />} nativeButton={false}>
+                  See what we produce
+                  <ArrowRight aria-hidden />
+                </Button>
+              </div>
+              <ul className="mt-8 space-y-2.5">
+                {PROMISES.map((p) => (
+                  <li key={p.text} className="flex items-center gap-3 text-sm text-foreground">
+                    <p.icon className="size-4 shrink-0 text-primary" aria-hidden />
+                    {p.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="relative">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border shadow-sm lg:aspect-square">
+                <Image
+                  src="/green-field-farm.jpg"
+                  alt="Open green pasture at Little Acres Ranch with a farm worker walking through the grass"
+                  fill
+                  priority
+                  sizes="(min-width: 1280px) 600px, (min-width: 1024px) 50vw, 100vw"
+                  className="object-cover"
+                />
+              </div>
+              <figure className="absolute -bottom-6 -left-4 hidden w-56 overflow-hidden rounded-xl border-4 border-card shadow-lg sm:block lg:-left-8 lg:w-64">
+                <div className="relative aspect-[4/3]">
+                  <Image
+                    src="/logo-farm-building.jpg"
+                    alt="Staff outside the Little Acres Ranch farm office"
+                    fill
+                    sizes="256px"
+                    className="object-cover"
+                  />
+                </div>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <ProduceSection />
+
+        {/* The farm */}
+        <section id="farm" aria-labelledby="farm-title" className="scroll-mt-20 border-y bg-card py-16 sm:py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid gap-10 lg:grid-cols-2 lg:gap-14">
+              <div>
+                <p className="text-sm font-semibold text-primary">How we farm</p>
+                <h2 id="farm-title" className="mt-1 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                  A working farm, run by a local team
+                </h2>
+                <p className="mt-3 text-base text-muted-foreground sm:text-lg">
+                  We keep poultry and cattle side by side on our land in Kuje. Our staff live and work in the
+                  community, and every animal is checked daily.
+                </p>
+                <dl className="mt-8 grid gap-6 sm:grid-cols-2">
+                  {PRACTICES.map((p) => (
+                    <div key={p.title}>
+                      <dt className="font-semibold text-foreground">{p.title}</dt>
+                      <dd className="mt-1 text-sm text-muted-foreground">{p.body}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <figure className="col-span-2">
+                  <div className="relative aspect-[3/2] overflow-hidden rounded-xl border">
+                    <Image
+                      src="/team-group-photo.jpg"
+                      alt="The Little Acres Ranch team standing together outside the farm buildings"
+                      fill
+                      sizes="(min-width: 1024px) 50vw, 100vw"
+                      className="object-cover"
+                    />
+                  </div>
+                  <figcaption className="mt-2 text-xs text-muted-foreground">The Little Acres team</figcaption>
+                </figure>
+                <figure>
+                  <div className="relative aspect-[3/4] overflow-hidden rounded-xl border">
+                    <Image
+                      src="/cattle-brown-cow.jpg"
+                      alt="A young brown calf in the ranch pen"
+                      fill
+                      sizes="(min-width: 1024px) 25vw, 50vw"
+                      className="object-cover"
+                    />
+                  </div>
+                  <figcaption className="mt-2 text-xs text-muted-foreground">Calves are raised on the farm</figcaption>
+                </figure>
+                <figure>
+                  <div className="relative aspect-[3/4] overflow-hidden rounded-xl border">
+                    <Image
+                      src="/cattle-herd.jpg"
+                      alt="Dairy and local breed cattle feeding in the pen"
+                      fill
+                      sizes="(min-width: 1024px) 25vw, 50vw"
+                      className="object-cover"
+                    />
+                  </div>
+                  <figcaption className="mt-2 text-xs text-muted-foreground">Our mixed dairy herd</figcaption>
+                </figure>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Visit and contact */}
+        <section id="visit" aria-labelledby="visit-title" className="scroll-mt-20 py-16 sm:py-20">
+          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14 lg:px-8">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border lg:order-2">
               <Image
-                src="/logo.png"
-                alt="Little Acres Ranch Logo"
+                src="/farm-tour-1.jpg"
+                alt="A farm manager in rubber boots showing visitors around the cattle yard"
                 fill
-                className="object-contain"
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                className="object-cover"
               />
             </div>
             <div>
-              <div className="text-lg font-bold text-foreground">
-                Little Acres Ranch
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Farm Management System
-              </div>
+              <p className="text-sm font-semibold text-primary">Visit & contact</p>
+              <h2 id="visit-title" className="mt-1 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                Come and see the farm
+              </h2>
+              <p className="mt-3 text-base text-muted-foreground sm:text-lg">
+                Buyers, farmers and partners are welcome on a guided tour. Call or email to arrange a visit, ask
+                about bulk orders, or book point-of-lay pullets ahead of time.
+              </p>
+              <ContactDetails className="mt-6" />
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <a href="#shop">
-              <Button size="lg" className="bg-green-700 hover:bg-green-800 h-11 px-6">
-                Order Now
-              </Button>
-            </a>
-            <Link href="/login">
-              <Button size="lg" variant="outline" className="h-11 px-6 hidden sm:inline-flex">
-                Staff Login
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </header>
+        </section>
 
-      {/* Hero Section with Farm Background */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-green-50 via-green-25 to-white py-20 sm:py-32">
-        <div className="absolute inset-0 opacity-5">
-          <Image
-            src="/green-field-farm.jpg"
-            alt="Little Acres Farm"
-            fill
-            className="object-cover"
-            priority
-          />
-        </div>
-        <div className="container mx-auto relative px-6 lg:px-12 max-w-7xl">
-          <div className="mx-auto max-w-4xl text-center">
-            {/* Logo */}
-            <div className="mb-8 flex justify-center">
-              <div className="relative h-28 w-28">
-                <Image
-                  src="/logo.png"
-                  alt="Little Acres Ranch"
-                  fill
-                  className="object-contain drop-shadow-xl"
-                />
-              </div>
+        {/* Closing call to action */}
+        <section aria-labelledby="cta-title" className="bg-primary text-primary-foreground">
+          <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-12 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+            <div>
+              <h2 id="cta-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                Fresh from Kuje to your kitchen
+              </h2>
+              <p className="mt-2 text-primary-foreground/80">Place an order online and we&apos;ll call to confirm delivery.</p>
             </div>
+            <Button
+              size="lg"
+              variant="secondary"
+              render={<Link href="/order" />}
+              nativeButton={false}
+              className="md:shrink-0"
+            >
+              <ShoppingBasket aria-hidden />
+              Order fresh produce
+            </Button>
+          </div>
+        </section>
+      </main>
 
-            {/* Heading */}
-            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl text-gray-900 leading-tight">
-              Modern Farm Management
-              <span className="block text-green-700 mt-3">
-                For Little Acres Ranch
+      <footer className="border-t bg-card">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-3 lg:px-8">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="relative size-10 shrink-0">
+                <Image src="/logo.png" alt="" fill sizes="40px" className="object-contain" />
               </span>
-            </h1>
-
-            {/* Description */}
-            <p className="mt-8 text-lg text-gray-600 sm:text-xl max-w-2xl mx-auto leading-relaxed">
-              Complete livestock management system for poultry, cattle, and crops.
-              Track production, sales, inventory, and financials all in one place.
+              <span className="text-base font-semibold text-foreground">Little Acres Ranch</span>
+            </div>
+            <p className="mt-3 max-w-xs text-sm text-muted-foreground">
+              Eggs, milk, broilers and point-of-lay pullets from a working farm in Kuje, Abuja.
             </p>
-
-            {/* CTA Buttons */}
-            <div className="mt-12 flex flex-col gap-4 sm:flex-row sm:justify-center sm:gap-4">
-              <Link href="/login" className="w-full sm:w-auto">
-                <Button
-                  size="lg"
-                  className="h-14 px-8 text-base w-full sm:w-auto bg-green-700 hover:bg-green-800 font-medium"
-                >
-                  Access Dashboard →
-                </Button>
-              </Link>
-              <a href="#features" className="w-full sm:w-auto">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="h-14 px-8 text-base w-full sm:w-auto border-2 font-medium"
-                >
-                  Learn More
-                </Button>
-              </a>
-            </div>
           </div>
-        </div>
-      </section>
-
-      {/* Stats Section */}
-      <section className="container mx-auto px-6 lg:px-12 py-16 -mt-4 max-w-7xl">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 max-w-5xl mx-auto">
-          <Card className="border-2 shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="flex flex-col items-center justify-center p-6 min-h-[140px]">
-              <div className="text-4xl font-bold text-green-700 mb-2">4,319</div>
-              <div className="text-sm text-muted-foreground text-center font-medium">
-                Active Birds
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-2 shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="flex flex-col items-center justify-center p-6 min-h-[140px]">
-              <div className="text-4xl font-bold text-green-700 mb-2">₦16M</div>
-              <div className="text-sm text-muted-foreground text-center font-medium">
-                Monthly Revenue
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-2 shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="flex flex-col items-center justify-center p-6 min-h-[140px]">
-              <div className="text-4xl font-bold text-green-700 mb-2">24/7</div>
-              <div className="text-sm text-muted-foreground text-center font-medium">
-                Farm Access
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-2 shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="flex flex-col items-center justify-center p-6 min-h-[140px]">
-              <div className="text-4xl font-bold text-green-700 mb-2">100%</div>
-              <div className="text-sm text-muted-foreground text-center font-medium">
-                Mobile-First
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-
-      {/* Farm Photos Showcase */}
-      <section className="container mx-auto px-6 lg:px-12 py-20 max-w-7xl">
-        <div className="grid md:grid-cols-2 gap-8 max-w-6xl mx-auto">
-          <div className="relative h-80 rounded-2xl overflow-hidden shadow-2xl hover:shadow-3xl transition-shadow">
-            <Image
-              src="/cattle-herd.jpg"
-              alt="Little Acres Cattle"
-              fill
-              className="object-cover hover:scale-105 transition-transform duration-300"
-            />
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Contact</h2>
+            <ContactDetails className="mt-2" compact />
           </div>
-          <div className="relative h-80 rounded-2xl overflow-hidden shadow-2xl hover:shadow-3xl transition-shadow">
-            <Image
-              src="/team-group-photo.jpg"
-              alt="Little Acres Team"
-              fill
-              className="object-cover hover:scale-105 transition-transform duration-300"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Shop Section */}
-      <section id="shop" className="bg-white py-20 sm:py-24 scroll-mt-20">
-        <div className="container mx-auto px-6 lg:px-12 max-w-7xl">
-          <div className="mx-auto max-w-6xl">
-            {/* Section Header */}
-            <div className="text-center mb-16">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl text-gray-900 mb-4">
-                Order Fresh Farm Products
-              </h2>
-              <p className="mt-4 text-lg text-gray-600 max-w-2xl mx-auto">
-                Fresh eggs, milk, and poultry delivered straight from our farm to your doorstep
-              </p>
-            </div>
-
-            {/* Products Grid */}
-            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-              {mockProducts.filter((p) => p.inStock).map((product) => (
-                <Card key={product.id} className="border-2 hover:shadow-lg transition-shadow overflow-hidden">
-                  <div className="relative h-48 bg-gradient-to-br from-green-50 to-green-100">
-                    <Image
-                      src={product.image}
-                      alt={product.name}
-                      fill
-                      className="object-contain p-8"
-                    />
-                    {!product.inStock && (
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <Badge variant="secondary" className="text-base">
-                          Out of Stock
-                        </Badge>
-                      </div>
-                    )}
-                  </div>
-                  <CardContent className="p-6">
-                    <div className="mb-4">
-                      <h3 className="font-bold text-lg mb-2">{product.name}</h3>
-                      <p className="text-sm text-gray-600 leading-relaxed mb-3">
-                        {product.description}
-                      </p>
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-2xl font-bold text-green-700">
-                          {formatCurrency(product.price)}
-                        </span>
-                        <span className="text-sm text-muted-foreground">
-                          per {product.unit}
-                        </span>
-                      </div>
-                    </div>
-                    <Link href="/order">
-                      <Button
-                        className="w-full bg-green-700 hover:bg-green-800"
-                        disabled={!product.inStock}
-                      >
-                        <ShoppingCart className="h-4 w-4 mr-2" />
-                        Add to Cart
-                      </Button>
-                    </Link>
-                  </CardContent>
-                </Card>
+          <nav aria-label="Footer">
+            <h2 className="text-sm font-semibold text-foreground">Links</h2>
+            <ul className="mt-2 space-y-1">
+              {[
+                { href: "/order", label: "Order fresh produce" },
+                { href: "#produce", label: "Our produce" },
+                { href: "#visit", label: "Visit the farm" },
+                { href: "/login", label: "Staff sign in" },
+              ].map((l) => (
+                <li key={l.href}>
+                  <Link
+                    href={l.href}
+                    className="-mx-2 flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    {l.label}
+                  </Link>
+                </li>
               ))}
-            </div>
-
-            {/* Shop Notice */}
-            <div className="mt-12 text-center">
-              <Card className="border-2 border-green-200 bg-green-50/50 max-w-2xl mx-auto">
-                <CardContent className="p-6">
-                  <p className="text-gray-700 mb-2">
-                    <strong>Delivery Information:</strong> We deliver within Kuje and surrounding areas in Abuja.
-                  </p>
-                  <p className="text-sm text-gray-600">
-                    Orders placed before 2pm are delivered the same day. Free delivery for orders above ₦20,000.
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
+            </ul>
+          </nav>
         </div>
-      </section>
-
-      {/* Features Section */}
-      <section id="features" className="bg-gray-50 py-20 sm:py-24">
-        <div className="container mx-auto px-6 lg:px-12 max-w-7xl">
-          <div className="mx-auto max-w-6xl">
-            {/* Section Header */}
-            <div className="text-center mb-16">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl text-gray-900 mb-4">
-                Complete Farm Management Solution
-              </h2>
-              <p className="mt-4 text-lg text-gray-600 max-w-2xl mx-auto">
-                Everything you need to manage your livestock farm efficiently
-              </p>
-            </div>
-
-            {/* Features Grid */}
-            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-green-100 p-3">
-                      <Egg className="h-7 w-7 text-green-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Poultry Management</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Track batches, mortality, feed consumption, egg production,
-                    and vaccination schedules with automated calculations.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-blue-100 p-3">
-                      <DollarSign className="h-7 w-7 text-blue-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Financial Tracking</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Monitor revenue, expenses, profit margins, and cashflow.
-                    Get complete financial visibility of your farm operations.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-amber-100 p-3">
-                      <ShoppingCart className="h-7 w-7 text-amber-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Sales Management</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Record egg and livestock sales, track customers, manage
-                    payments, and monitor revenue streams.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-purple-100 p-3">
-                      <Package className="h-7 w-7 text-purple-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Procurement & Inventory</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Manage feed purchases, medicine stock, equipment, and supplies.
-                    Get low-stock alerts automatically.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-green-100 p-3">
-                      <BarChart3 className="h-7 w-7 text-green-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Analytics & Reports</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Visual dashboards with production trends, mortality rates,
-                    and performance metrics for data-driven decisions.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="border-2 hover:shadow-lg transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="rounded-xl bg-blue-100 p-3">
-                      <Smartphone className="h-7 w-7 text-blue-700" />
-                    </div>
-                    <h3 className="font-bold text-lg">Mobile-First</h3>
-                  </div>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Built for field staff with touch-optimized interface.
-                    Works perfectly on mobile devices and tablets.
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="container mx-auto px-6 lg:px-12 py-20 max-w-7xl">
-        <Card className="max-w-4xl mx-auto border-2 border-green-200 shadow-xl bg-gradient-to-br from-green-50 to-white">
-          <CardContent className="p-12 sm:p-16">
-            <div className="text-center">
-              <div className="relative h-20 w-20 mx-auto mb-6">
-                <Image
-                  src="/logo.png"
-                  alt="Little Acres Ranch"
-                  fill
-                  className="object-contain drop-shadow-lg"
-                />
-              </div>
-              <h2 className="text-3xl sm:text-4xl font-bold mb-4 text-gray-900">
-                Ready to Transform Your Farm?
-              </h2>
-              <p className="text-gray-600 text-lg mb-8 max-w-2xl mx-auto">
-                Join Little Acres Ranch in modernizing farm operations with
-                our comprehensive management system.
-              </p>
-              <Link href="/login">
-                <Button size="lg" className="h-14 px-10 text-base bg-green-700 hover:bg-green-800 font-medium">
-                  Access Your Dashboard
-                </Button>
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t bg-gray-50 mt-16">
-        <div className="container mx-auto px-6 lg:px-12 py-12 max-w-7xl">
-          <div className="flex flex-col items-center gap-6">
-            <div className="flex items-center gap-3">
-              <div className="relative h-12 w-12">
-                <Image
-                  src="/logo.png"
-                  alt="Little Acres Ranch"
-                  fill
-                  className="object-contain"
-                />
-              </div>
-              <span className="font-bold text-lg">Little Acres Ranch</span>
-            </div>
-            <p className="text-sm text-muted-foreground text-center">
-              Kuje, Abuja, Nigeria • Farm Management System
-            </p>
-            <p className="text-xs text-muted-foreground">
-              © 2026 Little Acres Ranch. All rights reserved.
-            </p>
-          </div>
+        <div className="border-t">
+          <p className="mx-auto max-w-7xl px-4 py-4 text-xs text-muted-foreground sm:px-6 lg:px-8">
+            © {year} Little Acres Ranch, Kuje, Abuja, Nigeria.
+          </p>
         </div>
       </footer>
-    </div>
+    </>
   );
 }

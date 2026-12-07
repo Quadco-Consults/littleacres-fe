@@ -1,150 +1,174 @@
 "use client";
 
-import { mockUser } from "@/lib/mockData";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { toast } from "sonner";
+import { Field, Page, PageHeader } from "@/components/shared/Page";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { User, Mail, Phone, MapPin, Calendar } from "lucide-react";
+import { updateDB, useDB } from "@/lib/store";
+import { signOut } from "@/lib/data/actions";
+import { ROLE_LABELS, type Session } from "@/lib/data/types";
+import { ACCOUNT_NAV, navGroupsFor } from "@/lib/nav";
+import { formatDate, initials } from "@/lib/format";
 
-export default function ProfilePage() {
-  const user = mockUser;
+function signedInLabel(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Unknown";
+  const time = d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+  return `${formatDate(d)}, ${time}`;
+}
 
-  // Get user initials for avatar
-  const initials = user.name
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .toUpperCase();
+function NameForm({ session }: { session: Session }) {
+  const [name, setName] = useState(session.name);
+  const [error, setError] = useState<string>();
+  const dirty = name.trim() !== session.name;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-4xl mx-auto">
-        {/* Header */}
-        <div>
-          <h1 className="text-4xl font-bold tracking-tight">Profile</h1>
-          <p className="text-muted-foreground text-base">
-            Manage your personal information
-          </p>
-        </div>
-
-        {/* Profile Card */}
-        <Card className="border">
-          <CardHeader className="border-b bg-gradient-to-r from-green-50 to-white">
-            <div className="flex items-center gap-6">
-              <Avatar className="h-24 w-24">
-                <AvatarFallback className="bg-green-700 text-white text-2xl">
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
-              <div>
-                <CardTitle className="text-2xl">{user.name}</CardTitle>
-                <CardDescription className="text-base mt-1">
-                  {user.role.replace("_", " ")} • Little Acres Ranch
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            <form className="space-y-6">
-              <div className="grid gap-6 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="name" className="flex items-center gap-2">
-                    <User className="h-4 w-4" />
-                    Full Name
-                  </Label>
-                  <Input id="name" defaultValue={user.name} />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="email" className="flex items-center gap-2">
-                    <Mail className="h-4 w-4" />
-                    Email Address
-                  </Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    defaultValue={user.email}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="phone" className="flex items-center gap-2">
-                    <Phone className="h-4 w-4" />
-                    Phone Number
-                  </Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    placeholder="+234 XXX XXX XXXX"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="role" className="flex items-center gap-2">
-                    <User className="h-4 w-4" />
-                    Role
-                  </Label>
-                  <Input
-                    id="role"
-                    defaultValue={user.role.replace("_", " ")}
-                    disabled
-                    className="bg-muted"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="location" className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4" />
-                    Location
-                  </Label>
-                  <Input
-                    id="location"
-                    defaultValue="Kuje, Abuja, Nigeria"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="joined" className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4" />
-                    Joined Date
-                  </Label>
-                  <Input
-                    id="joined"
-                    defaultValue="January 2026"
-                    disabled
-                    className="bg-muted"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4">
-                <Button variant="outline">Cancel</Button>
-                <Button className="bg-green-700 hover:bg-green-800">
-                  Save Changes
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        {/* Demo Mode Notice */}
-        <Card className="border-2 border-amber-200 bg-amber-50/50">
-          <CardContent className="pt-6">
-            <p className="text-sm text-amber-900">
-              <strong>Frontend Demo Mode:</strong> Profile changes will not be persisted.
-              This is a frontend-only demonstration.
-            </p>
-          </CardContent>
-        </Card>
+    <form
+      noValidate
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const trimmed = name.trim().replace(/\s+/g, " ");
+        if (trimmed.length < 2) {
+          setError("Enter at least 2 characters");
+          return;
+        }
+        updateDB((db) => (db.session ? { ...db, session: { ...db.session, name: trimmed } } : db));
+        toast.success("Display name updated");
+      }}
+    >
+      <Field
+        label="Display name"
+        htmlFor="display-name"
+        required
+        error={error}
+        hint="Shown in the top bar and on records you create."
+      >
+        <Input
+          id="display-name"
+          value={name}
+          autoComplete="name"
+          aria-invalid={!!error}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(undefined);
+          }}
+        />
+      </Field>
+      <Field label="Email" htmlFor="email" hint="Used to sign in. Contact the farm owner to change it.">
+        <Input id="email" type="email" value={session.email} readOnly disabled />
+      </Field>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {dirty && (
+          <Button type="button" variant="outline" onClick={() => setName(session.name)}>
+            Discard
+          </Button>
+        )}
+        <Button type="submit" disabled={!dirty}>
+          Save name
+        </Button>
       </div>
-    </div>
+    </form>
+  );
+}
+
+export default function ProfilePage() {
+  const session = useDB((db) => db.session);
+  const router = useRouter();
+
+  if (!session) return null; // The dashboard layout redirects to /login.
+
+  const groups = navGroupsFor(session.role);
+  const account = ACCOUNT_NAV.filter((n) => n.roles.includes(session.role));
+
+  const handleSignOut = () => {
+    signOut();
+    toast.success("Signed out");
+    router.replace("/login");
+  };
+
+  return (
+    <Page>
+      <PageHeader
+        title="Profile"
+        description="Your account and what you can access."
+        actions={
+          <Button variant="outline" onClick={handleSignOut}>
+            <LogOut aria-hidden />
+            Sign out
+          </Button>
+        }
+      />
+
+      <section aria-labelledby="account-title" className="overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div className="flex items-center gap-4 border-b px-4 py-5 sm:px-6">
+          <Avatar className="size-16">
+            <AvatarFallback className="bg-primary text-lg font-semibold text-primary-foreground">
+              {initials(session.name)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <h2 id="account-title" className="truncate text-lg font-semibold text-foreground">
+              {session.name}
+            </h2>
+            <p className="truncate text-sm text-muted-foreground">{session.email}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <Badge variant="success">
+                <ShieldCheck aria-hidden />
+                {ROLE_LABELS[session.role]}
+              </Badge>
+              <span className="text-xs text-muted-foreground">Signed in {signedInLabel(session.signedInAt)}</span>
+            </div>
+          </div>
+        </div>
+        <div className="px-4 py-5 sm:px-6">
+          {/* Remount when the saved name changes so the field resets to it. */}
+          <NameForm key={session.name} session={session} />
+        </div>
+      </section>
+
+      <section aria-labelledby="access-title" className="overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div className="flex items-start gap-3 border-b px-4 py-4 sm:px-6">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+            <UserRound className="size-5" aria-hidden />
+          </span>
+          <div>
+            <h2 id="access-title" className="text-base font-semibold text-foreground">
+              What a {ROLE_LABELS[session.role]} can access
+            </h2>
+            <p className="text-sm text-muted-foreground">Access is set by your role. Ask the farm owner to change it.</p>
+          </div>
+        </div>
+        <div className="grid gap-5 px-4 py-5 sm:grid-cols-2 sm:px-6">
+          {[...groups, ...(account.length ? [{ label: "Account", items: account }] : [])].map((g) => (
+            <div key={g.label}>
+              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{g.label}</h3>
+              <ul className="mt-2 space-y-1">
+                {g.items.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="-mx-2 flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    >
+                      <item.icon className="size-4 shrink-0 text-primary" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-foreground">{item.name}</span>
+                        <span className="block text-xs text-muted-foreground">{item.description}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+    </Page>
   );
 }

@@ -1,702 +1,408 @@
 "use client";
 
-import { useState } from "react";
-import { mockSales, formatCurrency, formatDate } from "@/lib/mockData";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Bird, CheckCircle2, Clock, Egg, Pencil, Plus, Search, ShoppingCart, Trash2, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  ShoppingCart,
-  Plus,
-  TrendingUp,
-  Egg,
-  Bird,
-  Clock,
-  Edit,
-  Trash2,
-} from "lucide-react";
-import { format } from "date-fns";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState, KpiCard, KpiGrid, Page, PageHeader } from "@/components/shared/Page";
+import { useConfirm } from "@/components/shared/ConfirmDialog";
+import { SaleFormDialog, type SaleInput } from "@/components/commerce/SaleFormDialog";
+import { MarkPaidDialog, type PaymentInput } from "@/components/commerce/MarkPaidDialog";
+import { SALE_PAYMENT_METHOD, SALE_TYPE } from "@/components/commerce/orderMeta";
+import { newId, useCollection } from "@/lib/store";
+import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
+import type { Sale } from "@/lib/data/types";
 
-interface Sale {
-  id: string;
-  date: Date;
-  type: "EGGS" | "BIRDS";
-  quantity: number;
-  unitPrice: number;
-  totalAmount: number;
-  customer: string;
-  status: "PAID" | "PENDING";
-  paymentMethod: "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY";
-  notes?: string;
-}
+type TypeFilter = "ALL" | Sale["type"];
+type StatusFilter = "ALL" | Sale["status"];
+
+const TYPE_FILTERS: Record<TypeFilter, string> = { ALL: "All products", EGGS: "Eggs", BIRDS: "Birds" };
+const STATUS_FILTERS: Record<StatusFilter, string> = { ALL: "Any status", PAID: "Paid", PENDING: "Pending" };
 
 export default function SalesPage() {
-  const [sales, setSales] = useState<Sale[]>(mockSales);
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
+  const [sales, setSales] = useCollection("sales");
+  const confirm = useConfirm();
 
-  // Form state
-  const [formData, setFormData] = useState({
-    date: format(new Date(), "yyyy-MM-dd"),
-    type: "EGGS" as "EGGS" | "BIRDS",
-    quantity: "",
-    unitPrice: "",
-    customer: "",
-    paymentMethod: "CASH" as "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY",
-    status: "PAID" as "PAID" | "PENDING",
-    notes: "",
-  });
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Sale | null>(null);
+  const [paying, setPaying] = useState<Sale | null>(null);
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
-  // Reset form
-  const resetForm = () => {
-    setFormData({
-      date: format(new Date(), "yyyy-MM-dd"),
-      type: "EGGS",
-      quantity: "",
-      unitPrice: "",
-      customer: "",
-      paymentMethod: "CASH",
-      status: "PAID",
-      notes: "",
-    });
-  };
+  const sorted = useMemo(
+    () => [...sales].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [sales]
+  );
 
-  // Create sale
-  const handleCreate = () => {
-    const newSale: Sale = {
-      id: `sale-${Date.now()}`,
-      date: new Date(formData.date),
-      type: formData.type,
-      quantity: parseFloat(formData.quantity),
-      unitPrice: parseFloat(formData.unitPrice),
-      totalAmount: parseFloat(formData.quantity) * parseFloat(formData.unitPrice),
-      customer: formData.customer,
-      paymentMethod: formData.paymentMethod,
-      status: formData.status,
-      notes: formData.notes,
-    };
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return sorted.filter(
+      (s) =>
+        (typeFilter === "ALL" || s.type === typeFilter) &&
+        (statusFilter === "ALL" || s.status === statusFilter) &&
+        (!q || s.customer.toLowerCase().includes(q) || (s.notes ?? "").toLowerCase().includes(q))
+    );
+  }, [sorted, query, typeFilter, statusFilter]);
 
-    setSales([newSale, ...sales]);
-    setCreateDialogOpen(false);
-    resetForm();
-  };
-
-  // Open edit dialog
-  const handleOpenEdit = (sale: Sale) => {
-    setSelectedSale(sale);
-    setFormData({
-      date: format(sale.date, "yyyy-MM-dd"),
-      type: sale.type,
-      quantity: sale.quantity.toString(),
-      unitPrice: sale.unitPrice.toString(),
-      customer: sale.customer,
-      paymentMethod: sale.paymentMethod,
-      status: sale.status,
-      notes: sale.notes || "",
-    });
-    setEditDialogOpen(true);
-  };
-
-  // Update sale
-  const handleUpdate = () => {
-    if (!selectedSale) return;
-
-    const updatedSale: Sale = {
-      ...selectedSale,
-      date: new Date(formData.date),
-      type: formData.type,
-      quantity: parseFloat(formData.quantity),
-      unitPrice: parseFloat(formData.unitPrice),
-      totalAmount: parseFloat(formData.quantity) * parseFloat(formData.unitPrice),
-      customer: formData.customer,
-      paymentMethod: formData.paymentMethod,
-      status: formData.status,
-      notes: formData.notes,
-    };
-
-    setSales(sales.map((s) => (s.id === selectedSale.id ? updatedSale : s)));
-    setEditDialogOpen(false);
-    setSelectedSale(null);
-    resetForm();
-  };
-
-  // Delete sale
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to delete this sale?")) {
-      setSales(sales.filter((s) => s.id !== id));
+  const stats = useMemo(() => {
+    let total = 0,
+      paid = 0,
+      pending = 0,
+      paidCount = 0,
+      pendingCount = 0,
+      crates = 0,
+      birds = 0;
+    for (const s of sales) {
+      total += s.totalAmount;
+      if (s.status === "PAID") {
+        paid += s.totalAmount;
+        paidCount++;
+      } else {
+        pending += s.totalAmount;
+        pendingCount++;
+      }
+      if (s.type === "EGGS") crates += s.quantity;
+      else birds += s.quantity;
     }
-  };
-  // Calculate summary stats
-  const totalSales = sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
-  const paidSales = sales
-    .filter((s) => s.status === "PAID")
-    .reduce((sum, sale) => sum + sale.totalAmount, 0);
-  const pendingSales = sales
-    .filter((s) => s.status === "PENDING")
-    .reduce((sum, sale) => sum + sale.totalAmount, 0);
+    return { total, paid, pending, paidCount, pendingCount, crates, birds };
+  }, [sales]);
 
-  const eggSales = sales.filter((s) => s.type === "EGGS");
-  const birdSales = sales.filter((s) => s.type === "BIRDS");
+  const filtersActive = query !== "" || typeFilter !== "ALL" || statusFilter !== "ALL";
+
+  const openCreate = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (sale: Sale) => {
+    setEditing(sale);
+    setFormOpen(true);
+  };
+
+  const handleSave = (values: SaleInput) => {
+    if (editing) {
+      setSales((prev) => prev.map((s) => (s.id === editing.id ? { ...editing, ...values } : s)));
+      toast.success("Sale updated");
+    } else {
+      setSales((prev) => [{ id: newId("sale"), ...values }, ...prev]);
+      toast.success("Sale recorded", { description: `${values.customer} · ${formatCurrency(values.totalAmount)}` });
+    }
+    setFormOpen(false);
+  };
+
+  const handleDelete = async (sale: Sale) => {
+    const ok = await confirm({
+      title: "Delete this sale?",
+      description: `${sale.customer} · ${formatDate(sale.date)} · ${formatCurrency(sale.totalAmount)}. This cannot be undone.`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    setSales((prev) => prev.filter((s) => s.id !== sale.id));
+    toast.success("Sale deleted");
+  };
+
+  const handlePaid = (sale: Sale, payment: PaymentInput) => {
+    const note = payment.reference ? `Payment ref: ${payment.reference}` : "";
+    setSales((prev) =>
+      prev.map((s) =>
+        s.id === sale.id
+          ? {
+              ...s,
+              status: "PAID",
+              paymentMethod: payment.paymentMethod,
+              notes: [s.notes, note].filter(Boolean).join(" · ") || undefined,
+            }
+          : s
+      )
+    );
+    setPaying(null);
+    toast.success("Payment recorded", { description: `${sale.customer} · ${formatCurrency(sale.totalAmount)}` });
+  };
+
+  const clearFilters = () => {
+    setQuery("");
+    setTypeFilter("ALL");
+    setStatusFilter("ALL");
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/10">
-      <div className="p-4 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <h1 className="text-4xl font-bold tracking-tight">Sales Management</h1>
-            <p className="text-muted-foreground text-base">
-              Track egg and bird sales, customers, and revenue
-            </p>
-          </div>
-          <Button className="gap-2" onClick={() => setCreateDialogOpen(true)}>
-            <Plus className="h-4 w-4" />
-            New Sale
+    <Page>
+      <PageHeader
+        title="Sales"
+        description="Egg and bird sales, who bought them and whether they've paid."
+        actions={
+          <Button onClick={openCreate}>
+            <Plus aria-hidden />
+            Record sale
           </Button>
+        }
+      />
+
+      <KpiGrid>
+        <KpiCard
+          label="Total sales"
+          value={formatCurrency(stats.total)}
+          icon={ShoppingCart}
+          hint={`${formatNumber(sales.length)} transactions`}
+        />
+        <KpiCard
+          label="Paid"
+          value={formatCurrency(stats.paid)}
+          icon={CheckCircle2}
+          tone="info"
+          hint={`${formatNumber(stats.paidCount)} sales`}
+        />
+        <KpiCard
+          label="Awaiting payment"
+          value={formatCurrency(stats.pending)}
+          icon={Clock}
+          tone="warning"
+          hint={`${formatNumber(stats.pendingCount)} sales`}
+        />
+        <KpiCard
+          label="Eggs sold"
+          value={`${formatNumber(stats.crates)} crates`}
+          icon={Egg}
+          tone="harvest"
+          hint={`${formatNumber(stats.birds)} birds sold`}
+        />
+      </KpiGrid>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative sm:w-72">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search customer or notes"
+            aria-label="Search sales"
+            className="pl-9"
+          />
         </div>
-
-        {/* Summary Cards */}
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Total Sales
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center">
-                  <ShoppingCart className="h-4 w-4 text-green-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(totalSales)}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {sales.length} transactions
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Paid Sales
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center">
-                  <TrendingUp className="h-4 w-4 text-blue-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(paidSales)}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {sales.filter((s) => s.status === "PAID").length} completed
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Pending Payments
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-amber-100 flex items-center justify-center">
-                  <Clock className="h-4 w-4 text-amber-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {formatCurrency(pendingSales)}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {sales.filter((s) => s.status === "PENDING").length} pending
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border hover:shadow-md transition-all">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Egg Sales
-                </CardTitle>
-                <div className="h-8 w-8 rounded-full bg-amber-100 flex items-center justify-center">
-                  <Egg className="h-4 w-4 text-amber-700" />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-2xl font-bold">
-                {eggSales.reduce((sum, s) => sum + s.quantity, 0).toLocaleString()}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                crates sold
-              </p>
-            </CardContent>
-          </Card>
+        <div className="grid grid-cols-2 gap-3 sm:flex">
+          <Select items={TYPE_FILTERS} value={typeFilter} onValueChange={(v) => v && setTypeFilter(v as TypeFilter)}>
+            <SelectTrigger aria-label="Filter by product" className="sm:w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(TYPE_FILTERS).map(([v, label]) => (
+                <SelectItem key={v} value={v}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            items={STATUS_FILTERS}
+            value={statusFilter}
+            onValueChange={(v) => v && setStatusFilter(v as StatusFilter)}
+          >
+            <SelectTrigger aria-label="Filter by payment status" className="sm:w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(STATUS_FILTERS).map(([v, label]) => (
+                <SelectItem key={v} value={v}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-
-        {/* Sales Table */}
-        <Card className="border">
-          <CardHeader>
-            <CardTitle className="text-lg">Recent Sales</CardTitle>
-            <CardDescription className="text-sm">
-              All sales transactions
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Customer</TableHead>
-                    <TableHead className="text-right">Quantity</TableHead>
-                    <TableHead className="text-right">Unit Price</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead>Payment</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sales.map((sale) => (
-                    <TableRow
-                      key={sale.id}
-                      className="hover:bg-muted/50"
-                    >
-                      <TableCell className="font-medium">
-                        {formatDate(sale.date)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={sale.type === "EGGS" ? "default" : "secondary"}
-                          className="gap-1"
-                        >
-                          {sale.type === "EGGS" ? (
-                            <Egg className="h-3 w-3" />
-                          ) : (
-                            <Bird className="h-3 w-3" />
-                          )}
-                          {sale.type}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{sale.customer}</TableCell>
-                      <TableCell className="text-right font-medium">
-                        {sale.quantity.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {formatCurrency(sale.unitPrice)}
-                      </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {formatCurrency(sale.totalAmount)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">
-                          {sale.paymentMethod.replace("_", " ")}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            sale.status === "PAID" ? "default" : "secondary"
-                          }
-                          className={
-                            sale.status === "PAID"
-                              ? "bg-green-100 text-green-700 hover:bg-green-100"
-                              : "bg-amber-100 text-amber-700 hover:bg-amber-100"
-                          }
-                        >
-                          {sale.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleOpenEdit(sale)}
-                          >
-                            <Edit className="h-3 w-3" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleDelete(sale.id)}
-                          >
-                            <Trash2 className="h-3 w-3 text-red-600" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Create Sale Dialog */}
-        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Plus className="h-5 w-5 text-primary" />
-                Record New Sale
-              </DialogTitle>
-              <DialogDescription>
-                Add a new sale transaction to the system
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="create-date">Date *</Label>
-                  <Input
-                    id="create-date"
-                    type="date"
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-type">Product Type *</Label>
-                  <Select
-                    value={formData.type}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, type: value as "EGGS" | "BIRDS" })
-                    }
-                  >
-                    <SelectTrigger id="create-type">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="EGGS">Eggs</SelectItem>
-                      <SelectItem value="BIRDS">Birds</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-quantity">Quantity *</Label>
-                  <Input
-                    id="create-quantity"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={formData.quantity}
-                    onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                    placeholder={formData.type === "EGGS" ? "Crates" : "Birds"}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-unitPrice">Unit Price (₦) *</Label>
-                  <Input
-                    id="create-unitPrice"
-                    type="number"
-                    min="0"
-                    step="100"
-                    value={formData.unitPrice}
-                    onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
-                    placeholder="e.g., 2500"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-customer">Customer Name *</Label>
-                  <Input
-                    id="create-customer"
-                    value={formData.customer}
-                    onChange={(e) => setFormData({ ...formData, customer: e.target.value })}
-                    placeholder="e.g., Shoprite Abuja"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-paymentMethod">Payment Method *</Label>
-                  <Select
-                    value={formData.paymentMethod}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, paymentMethod: value as "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" })
-                    }
-                  >
-                    <SelectTrigger id="create-paymentMethod">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="CASH">Cash</SelectItem>
-                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                      <SelectItem value="MOBILE_MONEY">Mobile Money</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-status">Payment Status *</Label>
-                  <Select
-                    value={formData.status}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, status: value as "PAID" | "PENDING" })
-                    }
-                  >
-                    <SelectTrigger id="create-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="PAID">Paid</SelectItem>
-                      <SelectItem value="PENDING">Pending</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="col-span-2 space-y-2">
-                  <Label htmlFor="create-notes">Notes (Optional)</Label>
-                  <Textarea
-                    id="create-notes"
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    placeholder="Any additional notes about this sale..."
-                    rows={2}
-                  />
-                </div>
-              </div>
-
-              {/* Total Preview */}
-              {formData.quantity && formData.unitPrice && (
-                <div className="p-4 bg-muted/50 rounded-lg">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Total Amount:</span>
-                    <span className="text-2xl font-bold text-green-700">
-                      {formatCurrency(parseFloat(formData.quantity) * parseFloat(formData.unitPrice))}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-4 border-t">
-                <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleCreate}
-                  disabled={
-                    !formData.date ||
-                    !formData.quantity ||
-                    !formData.unitPrice ||
-                    !formData.customer
-                  }
-                >
-                  Record Sale
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* Edit Sale Dialog */}
-        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Edit className="h-5 w-5 text-primary" />
-                Edit Sale
-              </DialogTitle>
-              <DialogDescription>
-                Update sale transaction details
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-date">Date *</Label>
-                  <Input
-                    id="edit-date"
-                    type="date"
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-type">Product Type *</Label>
-                  <Select
-                    value={formData.type}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, type: value as "EGGS" | "BIRDS" })
-                    }
-                  >
-                    <SelectTrigger id="edit-type">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="EGGS">Eggs</SelectItem>
-                      <SelectItem value="BIRDS">Birds</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-quantity">Quantity *</Label>
-                  <Input
-                    id="edit-quantity"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={formData.quantity}
-                    onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                    placeholder={formData.type === "EGGS" ? "Crates" : "Birds"}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-unitPrice">Unit Price (₦) *</Label>
-                  <Input
-                    id="edit-unitPrice"
-                    type="number"
-                    min="0"
-                    step="100"
-                    value={formData.unitPrice}
-                    onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
-                    placeholder="e.g., 2500"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-customer">Customer Name *</Label>
-                  <Input
-                    id="edit-customer"
-                    value={formData.customer}
-                    onChange={(e) => setFormData({ ...formData, customer: e.target.value })}
-                    placeholder="e.g., Shoprite Abuja"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-paymentMethod">Payment Method *</Label>
-                  <Select
-                    value={formData.paymentMethod}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, paymentMethod: value as "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" })
-                    }
-                  >
-                    <SelectTrigger id="edit-paymentMethod">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="CASH">Cash</SelectItem>
-                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                      <SelectItem value="MOBILE_MONEY">Mobile Money</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="edit-status">Payment Status *</Label>
-                  <Select
-                    value={formData.status}
-                    onValueChange={(value) =>
-                      value && setFormData({ ...formData, status: value as "PAID" | "PENDING" })
-                    }
-                  >
-                    <SelectTrigger id="edit-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="PAID">Paid</SelectItem>
-                      <SelectItem value="PENDING">Pending</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="col-span-2 space-y-2">
-                  <Label htmlFor="edit-notes">Notes (Optional)</Label>
-                  <Textarea
-                    id="edit-notes"
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    placeholder="Any additional notes about this sale..."
-                    rows={2}
-                  />
-                </div>
-              </div>
-
-              {/* Total Preview */}
-              {formData.quantity && formData.unitPrice && (
-                <div className="p-4 bg-muted/50 rounded-lg">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Total Amount:</span>
-                    <span className="text-2xl font-bold text-green-700">
-                      {formatCurrency(parseFloat(formData.quantity) * parseFloat(formData.unitPrice))}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-4 border-t">
-                <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleUpdate}
-                  disabled={
-                    !formData.date ||
-                    !formData.quantity ||
-                    !formData.unitPrice ||
-                    !formData.customer
-                  }
-                >
-                  Update Sale
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+        {filtersActive && (
+          <Button variant="ghost" onClick={clearFilters} className="sm:ml-auto">
+            Clear filters
+          </Button>
+        )}
       </div>
-    </div>
+
+      {visible.length === 0 ? (
+        <Card>
+          {sales.length === 0 ? (
+            <EmptyState
+              icon={ShoppingCart}
+              title="No sales yet"
+              description="Record your first egg or bird sale to start tracking revenue."
+              action={
+                <Button onClick={openCreate}>
+                  <Plus aria-hidden />
+                  Record sale
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Search}
+              title="No sales match these filters"
+              description="Try a different customer name or clear the filters."
+              action={
+                <Button variant="outline" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              }
+            />
+          )}
+        </Card>
+      ) : (
+        <>
+          {/* Phones: stacked cards */}
+          <ul className="space-y-3 md:hidden">
+            {visible.map((sale) => (
+              <li key={sale.id} className="rounded-xl border bg-card p-4 shadow-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-foreground">{sale.customer}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(sale.date)} · {SALE_PAYMENT_METHOD[sale.paymentMethod]}
+                    </p>
+                  </div>
+                  <SaleStatusBadge status={sale.status} />
+                </div>
+                <div className="mt-3 flex items-end justify-between gap-3">
+                  <div className="text-sm text-muted-foreground">
+                    <SaleTypeLabel sale={sale} />
+                    <p className="tabular">
+                      {formatNumber(sale.quantity)} × {formatCurrency(sale.unitPrice)}
+                    </p>
+                  </div>
+                  <p className="tabular text-lg font-semibold text-foreground">{formatCurrency(sale.totalAmount)}</p>
+                </div>
+                <div className="mt-3 flex gap-2 border-t pt-3">
+                  {sale.status === "PENDING" && (
+                    <Button size="default" className="flex-1" onClick={() => setPaying(sale)}>
+                      <Wallet aria-hidden />
+                      Mark paid
+                    </Button>
+                  )}
+                  <Button variant="outline" className="flex-1" onClick={() => openEdit(sale)}>
+                    <Pencil aria-hidden />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={`Delete sale to ${sale.customer}`}
+                    onClick={() => handleDelete(sale)}
+                  >
+                    <Trash2 className="text-danger" aria-hidden />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* md+: table */}
+          <Card className="hidden py-0 md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Product</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead className="text-right">Unit price</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Payment</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((sale) => (
+                  <TableRow key={sale.id}>
+                    <TableCell className="whitespace-nowrap">{formatDate(sale.date)}</TableCell>
+                    <TableCell>
+                      <SaleTypeLabel sale={sale} />
+                    </TableCell>
+                    <TableCell className="max-w-56 truncate font-medium">{sale.customer}</TableCell>
+                    <TableCell className="tabular text-right">{formatNumber(sale.quantity)}</TableCell>
+                    <TableCell className="tabular text-right">{formatCurrency(sale.unitPrice)}</TableCell>
+                    <TableCell className="tabular text-right font-semibold">
+                      {formatCurrency(sale.totalAmount)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{SALE_PAYMENT_METHOD[sale.paymentMethod]}</TableCell>
+                    <TableCell>
+                      <SaleStatusBadge status={sale.status} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1">
+                        {sale.status === "PENDING" && (
+                          <Button size="sm" variant="outline" onClick={() => setPaying(sale)}>
+                            <Wallet aria-hidden />
+                            Mark paid
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Edit sale to ${sale.customer}`}
+                          onClick={() => openEdit(sale)}
+                        >
+                          <Pencil aria-hidden />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Delete sale to ${sale.customer}`}
+                          onClick={() => handleDelete(sale)}
+                        >
+                          <Trash2 className="text-danger" aria-hidden />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        </>
+      )}
+
+      <SaleFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        sale={editing}
+        onSave={handleSave}
+      />
+      <MarkPaidDialog sale={paying} onOpenChange={(open) => !open && setPaying(null)} onConfirm={handlePaid} />
+    </Page>
+  );
+}
+
+function SaleStatusBadge({ status }: { status: Sale["status"] }) {
+  return status === "PAID" ? (
+    <Badge variant="success">
+      <CheckCircle2 aria-hidden />
+      Paid
+    </Badge>
+  ) : (
+    <Badge variant="warning">
+      <Clock aria-hidden />
+      Pending
+    </Badge>
+  );
+}
+
+function SaleTypeLabel({ sale }: { sale: Sale }) {
+  const Icon = sale.type === "EGGS" ? Egg : Bird;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
+      <Icon className="size-4 text-muted-foreground" aria-hidden />
+      {SALE_TYPE[sale.type]}
+      <span className="text-muted-foreground">{sale.type === "EGGS" ? "(crates)" : "(birds)"}</span>
+    </span>
   );
 }

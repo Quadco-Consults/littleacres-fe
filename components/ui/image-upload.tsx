@@ -108,7 +108,7 @@ export function ImageUpload({
     "relative border-2 border-dashed rounded-lg transition-all cursor-pointer overflow-hidden",
     isDragging && "border-primary bg-primary/5",
     disabled && "opacity-50 cursor-not-allowed",
-    error && "border-red-500",
+    error && "border-destructive",
     !preview && "hover:border-primary hover:bg-muted/30",
     variant === "square" && "aspect-square max-w-xs",
     variant === "circle" && "aspect-square max-w-xs rounded-full",
@@ -193,7 +193,7 @@ export function ImageUpload({
       </div>
 
       {error && (
-        <p className="text-sm text-red-500 flex items-center gap-1">
+        <p className="text-sm text-danger flex items-center gap-1">
           <X className="h-3 w-3" />
           {error}
         </p>

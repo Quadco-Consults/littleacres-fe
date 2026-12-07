@@ -1,402 +1,459 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { mockProducts, formatCurrency, type Product } from "@/lib/mockProducts";
-import { ShoppingCart, Plus, Minus, Trash2, ArrowLeft, CheckCircle } from "lucide-react";
+import { toast } from "sonner";
+import { ArrowLeft, Minus, Plus, ShoppingBasket, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/shared/Page";
+import {
+  CartLines,
+  CartSummary,
+  cartTotals,
+} from "@/components/commerce/ShopCart";
+import {
+  CheckoutForm,
+  type CheckoutValues,
+} from "@/components/commerce/CheckoutForm";
+import { OrderConfirmation } from "@/components/commerce/OrderConfirmation";
+import {
+  FREE_DELIVERY_FROM,
+  newOrderNumber,
+  normalizePhone,
+} from "@/components/commerce/orderMeta";
+import { newId, useCollection, useDB } from "@/lib/store";
+import { formatCurrency } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { CartItem, CustomerOrder, Product } from "@/lib/data/types";
 
-interface CartItem {
-  product: Product;
-  quantity: number;
-}
+type Step = "shop" | "checkout" | "done";
+type Category = Product["category"];
+
+const CATEGORY_LABEL: Record<Category, string> = {
+  EGGS: "Eggs",
+  MILK: "Dairy",
+  POULTRY: "Poultry",
+  VEGETABLES: "Vegetables",
+  OTHER: "Other",
+};
 
 export default function OrderPage() {
+  const products = useDB((db) => db.products);
+  const settings = useDB((db) => db.settings);
+  const [, setOrders] = useCollection("orders");
+
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<string>("");
-  const [orderSubmitted, setOrderSubmitted] = useState(false);
+  const [step, setStep] = useState<Step>("shop");
+  const [cartOpen, setCartOpen] = useState(false);
+  const [category, setCategory] = useState<Category | "ALL">("ALL");
+  const [placed, setPlaced] = useState<CustomerOrder | null>(null);
 
-  // Calculate totals
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
-  const deliveryFee = subtotal >= 20000 ? 0 : subtotal > 0 ? 1000 : 0;
-  const total = subtotal + deliveryFee;
+  const totals = cartTotals(cart);
+  const qtyById = useMemo(
+    () => new Map(cart.map((i) => [i.product.id, i.quantity])),
+    [cart],
+  );
 
-  // Add product to cart
-  const addToCart = (product: Product) => {
-    const existingItem = cart.find((item) => item.product.id === product.id);
-    if (existingItem) {
-      setCart(
-        cart.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        )
-      );
-    } else {
-      setCart([...cart, { product, quantity: 1 }]);
-    }
-  };
+  const categories = useMemo(
+    () => Array.from(new Set(products.map((p) => p.category))),
+    [products],
+  );
+  const shown = useMemo(
+    () =>
+      products
+        .filter((p) => category === "ALL" || p.category === category)
+        .sort((a, b) => Number(b.inStock) - Number(a.inStock)),
+    [products, category],
+  );
 
-  // Update quantity
-  const updateQuantity = (productId: string, newQuantity: number) => {
-    if (newQuantity <= 0) {
-      removeFromCart(productId);
-    } else {
-      setCart(
-        cart.map((item) =>
-          item.product.id === productId ? { ...item, quantity: newQuantity } : item
-        )
-      );
-    }
-  };
-
-  // Remove from cart
-  const removeFromCart = (productId: string) => {
-    setCart(cart.filter((item) => item.product.id !== productId));
-  };
-
-  // Submit order
-  const handleSubmitOrder = (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // In a real app, this would send the order to the backend
-    console.log("Order submitted:", {
-      customerName,
-      customerPhone,
-      customerEmail,
-      deliveryAddress,
-      paymentMethod,
-      items: cart,
-      total,
+  const setQuantity = (product: Product, quantity: number) => {
+    const max = product.stockQuantity ?? Infinity;
+    const q = Math.min(quantity, max);
+    setCart((prev) => {
+      if (q <= 0) return prev.filter((i) => i.product.id !== product.id);
+      return prev.some((i) => i.product.id === product.id)
+        ? prev.map((i) =>
+            i.product.id === product.id ? { ...i, quantity: q } : i,
+          )
+        : [...prev, { product, quantity: q }];
     });
-
-    // Show success message
-    setOrderSubmitted(true);
-
-    // Reset form after 3 seconds
-    setTimeout(() => {
-      setCart([]);
-      setCustomerName("");
-      setCustomerPhone("");
-      setCustomerEmail("");
-      setDeliveryAddress("");
-      setPaymentMethod("");
-      setOrderSubmitted(false);
-    }, 5000);
   };
 
-  if (orderSubmitted) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-green-50 to-white flex items-center justify-center p-4">
-        <Card className="max-w-lg border-2 border-green-200">
-          <CardContent className="p-12 text-center">
-            <CheckCircle className="h-20 w-20 text-green-600 mx-auto mb-6" />
-            <h2 className="text-3xl font-bold mb-4">Order Confirmed!</h2>
-            <p className="text-gray-600 mb-6">
-              Thank you for your order. We'll contact you shortly to confirm delivery details.
-            </p>
-            <p className="text-sm text-muted-foreground mb-8">
-              Order total: <span className="font-bold text-green-700">{formatCurrency(total)}</span>
-            </p>
-            <Link href="/">
-              <Button className="bg-green-700 hover:bg-green-800">
-                Return to Homepage
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  const setQuantityById = (productId: string, quantity: number) => {
+    const product = cart.find((i) => i.product.id === productId)?.product;
+    if (product) setQuantity(product, quantity);
+  };
+
+  const add = (product: Product) => {
+    setQuantity(product, (qtyById.get(product.id) ?? 0) + 1);
+  };
+
+  const goTo = (next: Step) => {
+    setStep(next);
+    setCartOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const placeOrder = (values: CheckoutValues) => {
+    if (cart.length === 0) {
+      toast.error("Your basket is empty");
+      goTo("shop");
+      return;
+    }
+    const { subtotal, deliveryFee, total } = cartTotals(cart);
+    const order: CustomerOrder = {
+      id: newId("ord"),
+      orderNumber: newOrderNumber(),
+      customerName: values.customerName,
+      customerPhone: normalizePhone(values.customerPhone),
+      customerEmail: values.customerEmail || undefined,
+      deliveryAddress: values.deliveryAddress,
+      notes: values.notes || undefined,
+      items: cart.map(({ product, quantity }) => ({
+        productId: product.id,
+        productName: product.name,
+        quantity,
+        unitPrice: product.price,
+        total: product.price * quantity,
+      })),
+      subtotal,
+      deliveryFee,
+      total,
+      paymentMethod: values.paymentMethod,
+      paymentStatus: "PENDING",
+      orderStatus: "PENDING",
+      orderDate: new Date(),
+    };
+    setOrders((prev) => [order, ...prev]);
+    setPlaced(order);
+    setCart([]);
+    goTo("done");
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-green-50 to-white">
-      {/* Header */}
-      <header className="border-b bg-white/95 backdrop-blur sticky top-0 z-50">
-        <div className="container mx-auto flex h-20 items-center justify-between px-6 lg:px-12 max-w-7xl">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="relative h-12 w-12">
+    <div className="min-h-dvh bg-background">
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link
+            href="/"
+            className="flex min-w-0 items-center gap-2.5 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <span className="relative size-10 shrink-0">
               <Image
                 src="/logo.png"
-                alt="Little Acres Ranch"
+                alt=""
                 fill
+                sizes="40px"
                 className="object-contain"
+                priority
               />
-            </div>
-            <div>
-              <div className="text-lg font-bold">Little Acres Ranch</div>
-              <div className="text-xs text-muted-foreground">Place Your Order</div>
-            </div>
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-base font-semibold text-foreground">
+                {settings.farmName}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                Farm shop
+              </span>
+            </span>
           </Link>
-          <Link href="/">
-            <Button variant="ghost" className="gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Home
+          <div className="flex items-center gap-2">
+            {step === "shop" ? (
+              <Button
+                variant="outline"
+                className="hidden lg:inline-flex"
+                disabled={cart.length === 0}
+                onClick={() => goTo("checkout")}
+              >
+                <ShoppingBasket aria-hidden />
+                Basket · {formatCurrency(totals.total)}
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              render={<Link href="/" />}
+              nativeButton={false}
+            >
+              <ArrowLeft aria-hidden />
+              Home
             </Button>
-          </Link>
+          </div>
         </div>
       </header>
 
-      <div className="container mx-auto px-6 lg:px-12 py-12 max-w-7xl">
-        <div className="grid lg:grid-cols-3 gap-8">
-          {/* Left Side - Product Selection */}
-          <div className="lg:col-span-2 space-y-6">
-            <div>
-              <h1 className="text-3xl font-bold mb-2">Select Products</h1>
-              <p className="text-muted-foreground">
-                Choose fresh farm products for delivery
-              </p>
+      <main
+        className={cn(
+          "mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-10",
+          step === "shop" && cart.length > 0 && "pb-28 lg:pb-10",
+        )}
+      >
+        {step === "done" && placed ? (
+          <OrderConfirmation
+            order={placed}
+            settings={settings}
+            onContinue={() => goTo("shop")}
+          />
+        ) : step === "checkout" ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">
+            <div className="space-y-5">
+              <button
+                type="button"
+                onClick={() => goTo("shop")}
+                className="-ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <ArrowLeft className="size-4" aria-hidden />
+                Back to shop
+              </button>
+              <h1 className="text-2xl font-semibold text-foreground sm:text-3xl">
+                Checkout
+              </h1>
+              <CheckoutForm total={totals.total} onSubmit={placeOrder} />
             </div>
-
-            {/* Product Grid */}
-            <div className="grid sm:grid-cols-2 gap-4">
-              {mockProducts.filter((p) => p.inStock).map((product) => (
-                <Card key={product.id} className="border-2 hover:shadow-md transition-shadow">
-                  <CardContent className="p-4">
-                    <div className="flex gap-4">
-                      <div className="relative h-20 w-20 bg-green-50 rounded-lg flex-shrink-0">
-                        <Image
-                          src={product.image}
-                          alt={product.name}
-                          fill
-                          className="object-contain p-2"
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-bold text-sm mb-1">{product.name}</h3>
-                        <p className="text-xs text-muted-foreground mb-2 line-clamp-2">
-                          {product.description}
-                        </p>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="font-bold text-green-700">
-                              {formatCurrency(product.price)}
-                            </span>
-                            <span className="text-xs text-muted-foreground ml-1">
-                              /{product.unit}
-                            </span>
-                          </div>
-                          <Button
-                            size="sm"
-                            onClick={() => addToCart(product)}
-                            className="bg-green-700 hover:bg-green-800 h-8"
-                          >
-                            <Plus className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+            <aside className="order-first lg:order-last">
+              <div className="rounded-xl border bg-card p-4 shadow-xs lg:sticky lg:top-24">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold text-foreground">Your order</h2>
+                  <button
+                    type="button"
+                    onClick={() => goTo("shop")}
+                    className="min-h-11 px-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    Edit
+                  </button>
+                </div>
+                <CartLines cart={cart} editable={false} />
+                <CartSummary cart={cart} />
+              </div>
+            </aside>
           </div>
+        ) : (
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="space-y-5">
+              <div className="space-y-1">
+                <h1 className="text-2xl font-semibold text-foreground sm:text-3xl">
+                  Fresh from the farm
+                </h1>
+                <p className="text-muted-foreground">
+                  Order eggs, milk and produce from {settings.farmName}.
+                  Delivery around Kuje and Abuja.
+                </p>
+                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Truck className="size-4" aria-hidden />
+                  Free delivery on orders over{" "}
+                  {formatCurrency(FREE_DELIVERY_FROM)}
+                </p>
+              </div>
 
-          {/* Right Side - Cart & Checkout */}
-          <div className="space-y-6">
-            {/* Cart Summary */}
-            <Card className="border-2 sticky top-24">
-              <CardHeader className="border-b bg-green-50">
-                <CardTitle className="flex items-center gap-2">
-                  <ShoppingCart className="h-5 w-5" />
-                  Your Cart ({cart.length})
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4">
-                {cart.length === 0 ? (
-                  <p className="text-center text-muted-foreground py-8">
-                    Your cart is empty
-                  </p>
-                ) : (
-                  <>
-                    <div className="space-y-3 mb-4">
-                      {cart.map((item) => (
-                        <div key={item.product.id} className="flex gap-3 pb-3 border-b last:border-0">
-                          <div className="relative h-12 w-12 bg-green-50 rounded flex-shrink-0">
-                            <Image
-                              src={item.product.image}
-                              alt={item.product.name}
-                              fill
-                              className="object-contain p-1"
-                            />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <h4 className="font-medium text-sm">{item.product.name}</h4>
-                            <p className="text-xs text-muted-foreground">
-                              {formatCurrency(item.product.price)} × {item.quantity}
-                            </p>
-                            <div className="flex items-center gap-2 mt-1">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
-                                className="h-6 w-6 p-0"
-                              >
-                                <Minus className="h-3 w-3" />
-                              </Button>
-                              <span className="text-sm font-medium w-8 text-center">
-                                {item.quantity}
-                              </span>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                                className="h-6 w-6 p-0"
-                              >
-                                <Plus className="h-3 w-3" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => removeFromCart(item.product.id)}
-                                className="h-6 w-6 p-0 ml-auto text-red-600 hover:text-red-700"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-bold text-sm">
-                              {formatCurrency(item.product.price * item.quantity)}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Order Summary */}
-                    <div className="space-y-2 pt-4 border-t">
-                      <div className="flex justify-between text-sm">
-                        <span>Subtotal:</span>
-                        <span className="font-medium">{formatCurrency(subtotal)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span>Delivery Fee:</span>
-                        <span className="font-medium">
-                          {deliveryFee === 0 ? (
-                            <Badge variant="secondary" className="text-xs">FREE</Badge>
-                          ) : (
-                            formatCurrency(deliveryFee)
-                          )}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-lg font-bold pt-2 border-t">
-                        <span>Total:</span>
-                        <span className="text-green-700">{formatCurrency(total)}</span>
-                      </div>
-                      {subtotal > 0 && subtotal < 20000 && (
-                        <p className="text-xs text-muted-foreground">
-                          Add {formatCurrency(20000 - subtotal)} more for free delivery
-                        </p>
-                      )}
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Checkout Form */}
-            {cart.length > 0 && (
-              <Card className="border-2">
-                <CardHeader className="border-b">
-                  <CardTitle>Delivery Information</CardTitle>
-                </CardHeader>
-                <CardContent className="p-4">
-                  <form onSubmit={handleSubmitOrder} className="space-y-4">
-                    <div>
-                      <Label htmlFor="name">Full Name *</Label>
-                      <Input
-                        id="name"
-                        required
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="John Doe"
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="phone">Phone Number *</Label>
-                      <Input
-                        id="phone"
-                        type="tel"
-                        required
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="+234 803 456 7890"
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="email">Email (Optional)</Label>
-                      <Input
-                        id="email"
-                        type="email"
-                        value={customerEmail}
-                        onChange={(e) => setCustomerEmail(e.target.value)}
-                        placeholder="john@example.com"
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="address">Delivery Address *</Label>
-                      <Textarea
-                        id="address"
-                        required
-                        value={deliveryAddress}
-                        onChange={(e) => setDeliveryAddress(e.target.value)}
-                        placeholder="Street address, area, Kuje, Abuja"
-                        rows={3}
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="payment">Payment Method *</Label>
-                      <Select value={paymentMethod} onValueChange={(v) => v !== null && setPaymentMethod(v)} required>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select payment method" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PAYSTACK">Pay Online (Paystack)</SelectItem>
-                          <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                          <SelectItem value="CASH_ON_DELIVERY">Cash on Delivery</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
+              {categories.length > 1 && (
+                <div
+                  className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+                  role="group"
+                  aria-label="Filter by category"
+                >
+                  {(["ALL", ...categories] as const).map((c) => (
                     <Button
-                      type="submit"
-                      className="w-full bg-green-700 hover:bg-green-800 h-12 text-base"
+                      key={c}
+                      size="sm"
+                      variant={category === c ? "default" : "outline"}
+                      aria-pressed={category === c}
+                      className="h-9 shrink-0 rounded-full px-4"
+                      onClick={() => setCategory(c)}
                     >
-                      Place Order - {formatCurrency(total)}
+                      {c === "ALL" ? "All" : CATEGORY_LABEL[c]}
                     </Button>
+                  ))}
+                </div>
+              )}
 
-                    <p className="text-xs text-center text-muted-foreground">
-                      By placing this order, you agree to our terms and conditions
-                    </p>
-                  </form>
-                </CardContent>
-              </Card>
-            )}
+              {shown.length === 0 ? (
+                <EmptyState
+                  icon={ShoppingBasket}
+                  title="Nothing here right now"
+                  description="Check back soon, or call the farm to ask what's available."
+                  className="rounded-xl border bg-card"
+                />
+              ) : (
+                <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+                  {shown.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      quantity={qtyById.get(product.id) ?? 0}
+                      onAdd={() => add(product)}
+                      onQuantity={(q) => setQuantity(product, q)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {/* Desktop basket */}
+            <aside className="hidden lg:block">
+              <div className="sticky top-24 rounded-xl border bg-card p-4 shadow-xs">
+                <h2 className="flex items-center gap-2 font-semibold text-foreground">
+                  <ShoppingBasket className="size-5" aria-hidden />
+                  Your basket
+                  {totals.count > 0 && (
+                    <Badge variant="secondary">{totals.count}</Badge>
+                  )}
+                </h2>
+                <CartLines cart={cart} onQuantity={setQuantityById} />
+                <CartSummary cart={cart} />
+                <Button
+                  size="lg"
+                  className="mt-4 w-full"
+                  disabled={cart.length === 0}
+                  onClick={() => goTo("checkout")}
+                >
+                  Checkout
+                </Button>
+              </div>
+            </aside>
           </div>
+        )}
+      </main>
+
+      {/* Phones/tablets: sticky basket bar */}
+      {step === "shop" && cart.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+          <Button
+            size="lg"
+            className="w-full justify-between"
+            onClick={() => setCartOpen(true)}
+          >
+            <span className="flex items-center gap-2">
+              <ShoppingBasket aria-hidden />
+              View basket
+              <Badge variant="secondary" className="tabular">
+                {totals.count}
+              </Badge>
+            </span>
+            <span className="tabular">{formatCurrency(totals.total)}</span>
+          </Button>
+        </div>
+      )}
+
+      <Dialog open={cartOpen} onOpenChange={setCartOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Your basket</DialogTitle>
+            <DialogDescription>
+              {totals.count} item{totals.count === 1 ? "" : "s"}
+            </DialogDescription>
+          </DialogHeader>
+          <div>
+            <CartLines cart={cart} onQuantity={setQuantityById} />
+            <CartSummary cart={cart} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCartOpen(false)}>
+              Keep shopping
+            </Button>
+            <Button
+              disabled={cart.length === 0}
+              onClick={() => goTo("checkout")}
+            >
+              Checkout · {formatCurrency(totals.total)}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ProductCard({
+  product,
+  quantity,
+  onAdd,
+  onQuantity,
+}: {
+  product: Product;
+  quantity: number;
+  onAdd: () => void;
+  onQuantity: (q: number) => void;
+}) {
+  const atMax =
+    product.stockQuantity !== undefined && quantity >= product.stockQuantity;
+  return (
+    <li
+      className={cn(
+        "flex gap-3 rounded-xl border bg-card p-3 shadow-xs sm:p-4",
+        !product.inStock && "opacity-70",
+      )}
+    >
+      <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-muted sm:size-24">
+        <Image
+          src={product.image}
+          alt=""
+          fill
+          sizes="96px"
+          className="object-contain p-2"
+        />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-medium text-foreground">{product.name}</h3>
+          {!product.inStock && <Badge variant="neutral">Sold out</Badge>}
+        </div>
+        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+          {product.description}
+        </p>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+          <p className="tabular text-sm">
+            <span className="font-semibold text-foreground">
+              {formatCurrency(product.price)}
+            </span>
+            <span className="text-muted-foreground"> / {product.unit}</span>
+          </p>
+          {!product.inStock ? null : quantity === 0 ? (
+            <Button
+              size="default"
+              onClick={onAdd}
+              aria-label={`Add ${product.name} to basket`}
+            >
+              <Plus aria-hidden />
+              Add
+            </Button>
+          ) : (
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={`One less ${product.name}`}
+                onClick={() => onQuantity(quantity - 1)}
+              >
+                <Minus aria-hidden />
+              </Button>
+              <span
+                className="tabular w-7 text-center text-sm font-semibold"
+                aria-live="polite"
+              >
+                {quantity}
+              </span>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={`One more ${product.name}`}
+                disabled={atMax}
+                onClick={() => onQuantity(quantity + 1)}
+              >
+                <Plus aria-hidden />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </li>
   );
 }
