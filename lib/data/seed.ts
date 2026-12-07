@@ -17,6 +17,7 @@ import {
 } from "@/lib/mockLivestock";
 import { mockOrders, mockProducts } from "@/lib/mockProducts";
 import { toDateKey } from "@/lib/format";
+import { createLedgerSeed } from "@/lib/accounting/seedLedger";
 import type {
   Batch,
   DailyLog,
@@ -29,7 +30,7 @@ import type {
   Vaccination,
 } from "./types";
 
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 const MOCK_AUTHORED_ON = new Date("2026-05-15T00:00:00");
 
@@ -320,7 +321,7 @@ export function createSeed(now: Date = new Date()): FarmDB {
   });
   const dailyLogs = generateDailyLogs(batches, today);
 
-  return {
+  const operational = {
     version: DB_VERSION,
     batches,
     dailyLogs,
@@ -341,4 +342,5 @@ export function createSeed(now: Date = new Date()): FarmDB {
     settings: DEFAULT_SETTINGS,
     session: null,
   };
+  return { ...operational, ledger: createLedgerSeed(operational, now) };
 }

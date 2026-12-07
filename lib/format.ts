@@ -61,3 +61,15 @@ export function initials(name: string): string {
     .map((n) => n[0]!.toUpperCase())
     .join("");
 }
+
+/**
+ * Ledger amounts are kobo. Accounting style: ₦1,234,567.89, negatives in
+ * brackets — (₦1,234.00) — and zero as an en dash in statements.
+ */
+export function formatKobo(kobo: number, opts: { decimals?: 0 | 2; dashZero?: boolean; symbol?: boolean } = {}): string {
+  const { decimals = 2, dashZero = false, symbol = true } = opts;
+  if (dashZero && kobo === 0) return "–";
+  const abs = new Intl.NumberFormat("en-NG", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(Math.abs(kobo) / 100);
+  const s = `${symbol ? "₦" : ""}${abs}`;
+  return kobo < 0 ? `(${s})` : s;
+}

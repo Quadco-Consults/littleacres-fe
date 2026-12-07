@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
+import { LedgerAutoSync } from "@/components/layout/LedgerAutoSync";
 import { EmptyState, Page } from "@/components/shared/Page";
 
 // ------------------------------------------------------------------ brand
@@ -377,6 +378,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
 
       <MobileTabBar session={session} onMore={() => setMenuOpen(true)} />
+      <LedgerAutoSync />
     </div>
   );
 }

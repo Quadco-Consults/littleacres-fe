@@ -3,6 +3,12 @@ import {
   Beef,
   Bird,
   BookOpen,
+  BookText,
+  Building2,
+  FileSpreadsheet,
+  Landmark,
+  ListTree,
+  Scale,
   ClipboardCheck,
   ClipboardList,
   Egg,
@@ -67,6 +73,17 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: "Accounting",
+    items: [
+      { name: "Accounting overview", short: "Accounts", href: "/accounting", icon: Landmark, roles: ["OWNER", "ACCOUNTANT"], description: "Books, period close and IFRS reporting" },
+      { name: "Journals", href: "/accounting/journals", icon: BookText, roles: ["OWNER", "ACCOUNTANT"], description: "General journal and manual entries" },
+      { name: "Financial statements", short: "Statements", href: "/accounting/statements", icon: FileSpreadsheet, roles: ["OWNER", "ACCOUNTANT"], description: "IFRS profit or loss, financial position, cash flows" },
+      { name: "Chart of accounts", href: "/accounting/accounts", icon: ListTree, roles: ["OWNER", "ACCOUNTANT"], description: "Accounts, balances and ledgers" },
+      { name: "Receivables & payables", href: "/accounting/receivables", icon: Scale, roles: ["OWNER", "ACCOUNTANT"], description: "Ageing and expected credit losses" },
+      { name: "Assets", href: "/accounting/assets", icon: Building2, roles: ["OWNER", "ACCOUNTANT"], description: "Fixed assets (IAS 16) and biological assets (IAS 41)" },
+    ],
+  },
+  {
     label: "Business",
     items: [
       { name: "Sales", href: "/sales", icon: ShoppingCart, roles: ["OWNER", "MANAGER", "ACCOUNTANT"], description: "Egg and bird sales" },
@@ -89,7 +106,7 @@ const MOBILE_TABS: Record<Role, string[]> = {
   MANAGER: ["/dashboard", "/daily-log", "/batches", "/inventory"],
   FIELD_WORKER: ["/dashboard", "/daily-log", "/batches", "/inventory"],
   VET: ["/dashboard", "/vaccinations", "/batches", "/livestock"],
-  ACCOUNTANT: ["/dashboard", "/sales", "/orders", "/financial"],
+  ACCOUNTANT: ["/dashboard", "/accounting", "/accounting/journals", "/accounting/statements"],
 };
 
 export function mobileTabsFor(role: Role): NavItem[] {

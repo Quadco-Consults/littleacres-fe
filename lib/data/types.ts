@@ -18,6 +18,7 @@ import type {
   WeightRecord,
 } from "@/lib/mockLivestock";
 import type { Product, CustomerOrder } from "@/lib/mockProducts";
+import type { LedgerState } from "@/lib/accounting/types";
 
 export type Role = "OWNER" | "MANAGER" | "FIELD_WORKER" | "VET" | "ACCOUNTANT";
 
@@ -231,6 +232,8 @@ export interface FarmDB {
   weightRecords: WeightRecord[];
   settings: FarmSettings;
   session: Session | null;
+  /** General ledger, fixed-asset register and IFRS measurements. */
+  ledger: LedgerState;
 }
 
 export type CollectionKey = {
