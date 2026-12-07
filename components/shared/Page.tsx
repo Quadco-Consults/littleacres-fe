@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 /** Standard page frame: consistent gutters, max width and vertical rhythm. */
 export function Page({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn("mx-auto w-full max-w-7xl space-y-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-8", className)}>
+    <div className={cn("w-full space-y-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-8 2xl:px-10", className)}>
       {children}
     </div>
   );

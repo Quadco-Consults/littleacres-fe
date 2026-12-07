@@ -38,7 +38,7 @@ export default function SettingsPage() {
   }, []);
 
   return (
-    <Page className="max-w-5xl">
+    <Page>
       <PageHeader title="Settings" description="Farm details and the defaults used across logs, stock and sales." />
 
       <div className="grid gap-6 lg:grid-cols-[12rem_1fr]">

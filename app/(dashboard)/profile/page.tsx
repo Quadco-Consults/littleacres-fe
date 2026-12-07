@@ -94,7 +94,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <Page className="max-w-4xl">
+    <Page>
       <PageHeader
         title="Profile"
         description="Your account and what you can access."

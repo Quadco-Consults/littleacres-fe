@@ -93,7 +93,7 @@ function DateBar({ date, onChange, loggedDates }: { date: string; onChange: (d: 
               aria-label={`${format(parseISO(day), "EEEE dd MMM")}${logged ? ", recorded" : ", not recorded"}`}
               className={cn(
                 "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg text-xs transition-colors",
-                active ? "bg-primary text-primary-foreground" : "hover:bg-muted"
+                active ? "bg-primary text-primary-foreground" : "hover:bg-muted",
               )}
             >
               <span className={cn("font-medium", !active && "text-muted-foreground")}>{format(parseISO(day), "EEEEE")}</span>
@@ -101,7 +101,7 @@ function DateBar({ date, onChange, loggedDates }: { date: string; onChange: (d: 
               <span
                 className={cn(
                   "size-1.5 rounded-full",
-                  logged ? (active ? "bg-primary-foreground" : "bg-success") : active ? "bg-primary-foreground/40" : "bg-border"
+                  logged ? (active ? "bg-primary-foreground" : "bg-success") : active ? "bg-primary-foreground/40" : "bg-border",
                 )}
                 aria-hidden
               />
@@ -250,7 +250,11 @@ function BatchEntryCard({
             label="Eggs collected"
             htmlFor={`e-${batch.id}`}
             error={errors.eggsCollected}
-            hint={eggs > 0 ? `HDP ${hdpPercent(eggs, closing).toFixed(1)}% · ${formatNumber(eggs / settings.eggsPerCrate, 1)} crates` : "Hen-day production is calculated for you"}
+            hint={
+              eggs > 0
+                ? `HDP ${hdpPercent(eggs, closing).toFixed(1)}% · ${formatNumber(eggs / settings.eggsPerCrate, 1)} crates`
+                : "Hen-day production is calculated for you"
+            }
           >
             <Input
               id={`e-${batch.id}`}
@@ -286,7 +290,13 @@ function BatchEntryCard({
               />
             </Field>
           ) : (
-            <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowNotes(true)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-2 text-muted-foreground"
+              onClick={() => setShowNotes(true)}
+            >
               <Plus aria-hidden /> Add a note
             </Button>
           )}
@@ -305,13 +315,13 @@ function DayForm({ date, onDirtyChange }: { date: string; onDirtyChange: (dirty:
   const inventory = useDB((d) => d.inventory);
   const settings = useDB((d) => d.settings);
 
-  const active = useMemo(
-    () => activeBatches(batches).filter((b) => toDateKey(b.arrivalDate) <= date),
-    [batches, date]
-  );
+  const active = useMemo(() => activeBatches(batches).filter((b) => toDateKey(b.arrivalDate) <= date), [batches, date]);
   const existingLogs = useMemo(() => dailyLogs.filter((l) => l.date === date), [dailyLogs, date]);
   const existingDay = farmDayLogs.find((d) => d.date === date);
-  const lastSaved = existingLogs.reduce<Date | null>((latest, l) => (!latest || l.createdAt > latest ? l.createdAt : latest), null);
+  const lastSaved = existingLogs.reduce<Date | null>(
+    (latest, l) => (!latest || l.createdAt > latest ? l.createdAt : latest),
+    null,
+  );
 
   const initialDrafts = () =>
     Object.fromEntries(
@@ -326,7 +336,7 @@ function DayForm({ date, onDirtyChange }: { date: string; onDirtyChange: (dirty:
             observations: log?.observations ?? "",
           },
         ];
-      })
+      }),
     ) as Record<string, EntryDraft>;
 
   const [drafts, setDrafts] = useState<Record<string, EntryDraft>>(initialDrafts);
@@ -348,7 +358,7 @@ function DayForm({ date, onDirtyChange }: { date: string; onDirtyChange: (dirty:
       if (!d) return t;
       return { deaths: t.deaths + num(d.mortality), feed: t.feed + num(d.feedKg), eggs: t.eggs + num(d.eggsCollected) };
     },
-    { deaths: 0, feed: 0, eggs: 0 }
+    { deaths: 0, feed: 0, eggs: 0 },
   );
   const consumables = inventory.filter((i) => i.category !== "FEED");
 
@@ -419,177 +429,203 @@ function DayForm({ date, onDirtyChange }: { date: string; onDirtyChange: (dirty:
     );
   }
 
+  const summaryStats = (
+    <dl className="tabular grid grid-cols-3 gap-2 text-sm sm:flex sm:gap-6 xl:grid xl:grid-cols-1 xl:gap-3">
+      <div className="flex items-center gap-1.5">
+        <Skull className="size-4 text-danger" aria-hidden />
+        <dt className="sr-only">Deaths</dt>
+        <dd>
+          <span className="font-semibold">{totals.deaths}</span> <span className="text-muted-foreground">deaths</span>
+        </dd>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Wheat className="size-4 text-harvest" aria-hidden />
+        <dt className="sr-only">Feed</dt>
+        <dd>
+          <span className="font-semibold">{formatNumber(totals.feed)}</span> <span className="text-muted-foreground">kg</span>
+          <span className="hidden text-muted-foreground sm:inline"> ≈ {formatCurrency(feedCost(totals.feed, settings))}</span>
+        </dd>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Egg className="size-4 text-info" aria-hidden />
+        <dt className="sr-only">Eggs</dt>
+        <dd>
+          <span className="font-semibold">{formatNumber(totals.eggs)}</span> <span className="text-muted-foreground">eggs</span>
+          <span className="hidden text-muted-foreground xl:inline">
+            {" "}
+            · {formatNumber(totals.eggs / settings.eggsPerCrate, 1)} crates
+          </span>
+        </dd>
+      </div>
+    </dl>
+  );
+
   return (
-    <div className="space-y-6">
-      {lastSaved ? (
-        <p className="flex items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-sm text-success">
-          <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-          Recorded by {existingLogs[0]?.recordedBy} at {format(lastSaved, "HH:mm, dd MMM")}. Saving again updates it.
-        </p>
-      ) : (
-        <p className="flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
-          <AlertTriangle className="size-4 shrink-0" aria-hidden />
-          Nothing recorded for this day yet.
-        </p>
-      )}
-
-      <section aria-labelledby="flocks" className="space-y-3">
-        <h2 id="flocks" className="text-lg font-semibold">
-          Flocks
-        </h2>
-        {active.map((b) => (
-          <BatchEntryCard
-            key={b.id}
-            batch={b}
-            draft={drafts[b.id]!}
-            onChange={(p) => patchDraft(b.id, p)}
-            settings={settings}
-            date={date}
-            errors={errors[b.id] ?? {}}
-            openingCount={b.currentCount + (existingLogs.find((l) => l.batchId === b.id)?.mortality ?? 0)}
-          />
-        ))}
-      </section>
-
-      <section aria-labelledby="consumables" className="space-y-3 rounded-xl border bg-card p-4 shadow-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 id="consumables" className="text-lg font-semibold">
-              Medicine & supplies used
-            </h2>
-            <p className="text-sm text-muted-foreground">Deducted from inventory when you save.</p>
-          </div>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setUsage((u) => [...u, { itemId: "", itemName: "", quantity: 0, purpose: "" }]);
-              markDirty();
-            }}
-          >
-            <Plus aria-hidden /> Add item
-          </Button>
-        </div>
-        {usage.length === 0 ? (
-          <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            <Package className="mx-auto mb-2 size-5" aria-hidden />
-            No medicine or supplies used.
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
+      <div className="min-w-0 space-y-6">
+        {lastSaved ? (
+          <p className="flex items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-sm text-success">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+            Recorded by {existingLogs[0]?.recordedBy} at {format(lastSaved, "HH:mm, dd MMM")}. Saving again updates it.
           </p>
         ) : (
-          <ul className="space-y-3">
-            {usage.map((u, i) => {
-              const item = inventory.find((x) => x.id === u.itemId);
-              return (
-                <li key={i} className="grid gap-3 rounded-lg bg-muted/50 p-3 sm:grid-cols-[2fr_1fr_2fr_auto] sm:items-end">
-                  <Field label="Item" error={usageErrors[i]}>
-                    <Select
-                      value={u.itemId || null}
-                      onValueChange={(v) => {
-                        const it = inventory.find((x) => x.id === v);
-                        setUsage((all) => all.map((x, j) => (j === i ? { ...x, itemId: v ?? "", itemName: it?.item ?? "" } : x)));
+          <p className="flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+            Nothing recorded for this day yet.
+          </p>
+        )}
+
+        <section aria-labelledby="flocks" className="space-y-3">
+          <h2 id="flocks" className="text-lg font-semibold">
+            Flocks
+          </h2>
+          {active.map((b) => (
+            <BatchEntryCard
+              key={b.id}
+              batch={b}
+              draft={drafts[b.id]!}
+              onChange={(p) => patchDraft(b.id, p)}
+              settings={settings}
+              date={date}
+              errors={errors[b.id] ?? {}}
+              openingCount={b.currentCount + (existingLogs.find((l) => l.batchId === b.id)?.mortality ?? 0)}
+            />
+          ))}
+        </section>
+
+        <section aria-labelledby="consumables" className="space-y-3 rounded-xl border bg-card p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 id="consumables" className="text-lg font-semibold">
+                Medicine & supplies used
+              </h2>
+              <p className="text-sm text-muted-foreground">Deducted from inventory when you save.</p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setUsage((u) => [...u, { itemId: "", itemName: "", quantity: 0, purpose: "" }]);
+                markDirty();
+              }}
+            >
+              <Plus aria-hidden /> Add item
+            </Button>
+          </div>
+          {usage.length === 0 ? (
+            <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+              <Package className="mx-auto mb-2 size-5" aria-hidden />
+              No medicine or supplies used.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {usage.map((u, i) => {
+                const item = inventory.find((x) => x.id === u.itemId);
+                return (
+                  <li key={i} className="grid gap-3 rounded-lg bg-muted/50 p-3 sm:grid-cols-[2fr_1fr_2fr_auto] sm:items-end">
+                    <Field label="Item" error={usageErrors[i]}>
+                      <Select
+                        value={u.itemId || null}
+                        onValueChange={(v) => {
+                          const it = inventory.find((x) => x.id === v);
+                          setUsage((all) =>
+                            all.map((x, j) => (j === i ? { ...x, itemId: v ?? "", itemName: it?.item ?? "" } : x)),
+                          );
+                          markDirty();
+                        }}
+                      >
+                        <SelectTrigger aria-label="Item">
+                          <SelectValue placeholder="Choose item">{item ? item.item : undefined}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {consumables.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.item} ({c.currentStock} {c.unit})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={`Quantity${item ? ` (${item.unit})` : ""}`}>
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        value={u.quantity || ""}
+                        onChange={(e) => {
+                          setUsage((all) => all.map((x, j) => (j === i ? { ...x, quantity: num(e.target.value) } : x)));
+                          markDirty();
+                        }}
+                      />
+                    </Field>
+                    <Field label="Purpose">
+                      <Input
+                        value={u.purpose}
+                        placeholder="e.g. Treatment for L-2026-001"
+                        onChange={(e) => {
+                          setUsage((all) => all.map((x, j) => (j === i ? { ...x, purpose: e.target.value } : x)));
+                          markDirty();
+                        }}
+                      />
+                    </Field>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove item"
+                      className="justify-self-end text-muted-foreground hover:text-danger"
+                      onClick={() => {
+                        setUsage((all) => all.filter((_, j) => j !== i));
                         markDirty();
                       }}
                     >
-                      <SelectTrigger aria-label="Item">
-                        <SelectValue placeholder="Choose item">{item ? item.item : undefined}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {consumables.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            {c.item} ({c.currentStock} {c.unit})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label={`Quantity${item ? ` (${item.unit})` : ""}`}>
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      value={u.quantity || ""}
-                      onChange={(e) => {
-                        setUsage((all) => all.map((x, j) => (j === i ? { ...x, quantity: num(e.target.value) } : x)));
-                        markDirty();
-                      }}
-                    />
-                  </Field>
-                  <Field label="Purpose">
-                    <Input
-                      value={u.purpose}
-                      placeholder="e.g. Treatment for L-2026-001"
-                      onChange={(e) => {
-                        setUsage((all) => all.map((x, j) => (j === i ? { ...x, purpose: e.target.value } : x)));
-                        markDirty();
-                      }}
-                    />
-                  </Field>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Remove item"
-                    className="justify-self-end text-muted-foreground hover:text-danger"
-                    onClick={() => {
-                      setUsage((all) => all.filter((_, j) => j !== i));
-                      markDirty();
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                      <Trash2 />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-      <section aria-labelledby="general" className="space-y-3 rounded-xl border bg-card p-4 shadow-xs">
-        <h2 id="general" className="text-lg font-semibold">
-          General observations
-        </h2>
-        <Textarea
-          rows={3}
-          aria-labelledby="general"
-          placeholder="Weather, power, water supply, visitors, anything unusual…"
-          value={observations}
-          onChange={(e) => {
-            setObservations(e.target.value);
-            markDirty();
-          }}
-        />
-      </section>
+        <section aria-labelledby="general" className="space-y-3 rounded-xl border bg-card p-4 shadow-xs">
+          <h2 id="general" className="text-lg font-semibold">
+            General observations
+          </h2>
+          <Textarea
+            rows={3}
+            aria-labelledby="general"
+            placeholder="Weather, power, water supply, visitors, anything unusual…"
+            value={observations}
+            onChange={(e) => {
+              setObservations(e.target.value);
+              markDirty();
+            }}
+          />
+        </section>
 
-      {/* Sticky summary + save, sits above the mobile tab bar */}
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-1 lg:bottom-4">
-        <div className="flex flex-col gap-3 rounded-xl border bg-card/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:p-4">
-          <dl className="tabular grid grid-cols-3 gap-2 text-sm sm:flex sm:gap-6">
-            <div className="flex items-center gap-1.5">
-              <Skull className="size-4 text-danger" aria-hidden />
-              <dt className="sr-only">Deaths</dt>
-              <dd>
-                <span className="font-semibold">{totals.deaths}</span> <span className="text-muted-foreground">deaths</span>
-              </dd>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Wheat className="size-4 text-harvest" aria-hidden />
-              <dt className="sr-only">Feed</dt>
-              <dd>
-                <span className="font-semibold">{formatNumber(totals.feed)}</span> <span className="text-muted-foreground">kg</span>
-                <span className="hidden text-muted-foreground sm:inline"> ≈ {formatCurrency(feedCost(totals.feed, settings))}</span>
-              </dd>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Egg className="size-4 text-info" aria-hidden />
-              <dt className="sr-only">Eggs</dt>
-              <dd>
-                <span className="font-semibold">{formatNumber(totals.eggs)}</span> <span className="text-muted-foreground">eggs</span>
-              </dd>
-            </div>
-          </dl>
-          <Button size="lg" onClick={onSave} className="w-full sm:w-auto">
-            <Save aria-hidden /> {lastSaved ? "Update log" : "Save log"}
-          </Button>
+        {/* Sticky summary + save above the mobile tab bar (side panel takes over on xl) */}
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-1 lg:bottom-4 xl:hidden">
+          <div className="flex flex-col gap-3 rounded-xl border bg-card/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:p-4">
+            {summaryStats}
+            <Button size="lg" onClick={onSave} className="w-full sm:w-auto">
+              <Save aria-hidden /> {lastSaved ? "Update log" : "Save log"}
+            </Button>
+          </div>
         </div>
       </div>
+
+      <aside className="hidden xl:sticky xl:top-24 xl:block" aria-label="Day summary">
+        <div className="space-y-4 rounded-xl border bg-card p-5 shadow-xs">
+          <div>
+            <p className="text-sm font-semibold">Day summary</p>
+            <p className="text-xs text-muted-foreground">{format(parseISO(date), "EEEE dd MMM yyyy")}</p>
+          </div>
+          {summaryStats}
+          <Button size="lg" onClick={onSave} className="w-full">
+            <Save aria-hidden /> {lastSaved ? "Update log" : "Save log"}
+          </Button>
+          <p className="text-xs text-muted-foreground">Saving updates bird counts, feed stock and the accounts.</p>
+        </div>
+      </aside>
     </div>
   );
 }
@@ -618,7 +654,7 @@ export default function DailyLogPage() {
   };
 
   return (
-    <Page className="max-w-4xl">
+    <Page>
       <PageHeader
         title="Daily Log"
         description="Record deaths, feed and eggs for each flock. Bird counts and feed stock update automatically."
